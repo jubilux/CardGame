@@ -4,7 +4,7 @@
 class IBattleEffects
 {
 public:
-	virtual void DealDamage(EntityId target, int amount, enum source) = 0;
+	virtual void DealDamage(EntityId target, int amount, EntityId source) = 0;
 	virtual void DealDamageAllEnemies(int amount, EntityId source) = 0;
 	virtual void DealDamageAllPlayers(int amount, EntityId source) = 0;
 	virtual void GainBlock(EntityId target, int amount) = 0;
