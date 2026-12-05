@@ -6,7 +6,7 @@ using PlayerId = int;       //1,2
 using EnemyId = int;        //101,102...
 using EntityId = int;       //0表示无目标
 using CardId = int;
-using CardInstanceId = int;
+using CardInstanceId = int;  //单场战斗唯一实例号
 using RelicId = int;
 using NodeId = int;
 
