@@ -1,7 +1,7 @@
 #pragma once
 #include "GameTypes.h"
 
-class IBattleEffects
+class IBattleEffects 
 {
 public:
 	virtual void DealDamage(EntityId target, int amount, EntityId source) = 0;
