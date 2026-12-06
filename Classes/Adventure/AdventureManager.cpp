@@ -8,7 +8,7 @@
 
 namespace {
 
-// è§’è‰²å¼€å±€é…ç½®è§£æï¼ˆä¸è®¾è®¡æ–‡æ¡£ç¬¬ 1.1 èŠ‚ä¸¥æ ¼ä¸€è‡´ï¼›æœªçŸ¥è§’è‰²æŠ›å‡ºå¼‚å¸¸ï¼‰ã€‚
+// ½ÇÉ«¿ª¾ÖÅäÖÃ½âÎö£¨ÓëÉè¼ÆÎÄµµµÚ 1.1 ½ÚÑÏ¸ñÒ»ÖÂ£»Î´Öª½ÇÉ«Å×³öÒì³££©¡£
 PlayerSetup BuildDefaultHero(int character_id, int& out_max_hp) {
   PlayerSetup hero;
   hero.character_id = character_id;
@@ -56,17 +56,17 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
     return false;
   }
   const MapNode& node = map_.CurrentNode();
-  if (node.type == Nodetype::Camp) {
+  if (node.type == NodeType::Camp) {
     out_setup = {};
     step_ = AdventureStep::Camp;
     return true;
   }
-  if (node.type == Nodetype::Battle || node.type == Nodetype::Boss) {
+  if (node.type == NodeType::Battle || node.type == NodeType::Boss) {
     BattleSetup setup;
     setup.mode = GameMode::SinglePlayer;
     setup.players = {hero_};
     setup.enemy_kinds = node.enemy_kinds;
-    // æ¯èŠ‚ç‚¹ä½¿ç”¨ç”±æˆ˜å½¹ç§å­æ´¾ç”Ÿçš„ç¡®å®šæ€§æˆ˜æ–—ç§å­ï¼Œæ”¯æŒåŒç§å­å®Œæ•´å¤ç›˜ã€‚
+    // Ã¿½ÚµãÊ¹ÓÃÓÉÕ½ÒÛÖÖ×ÓÅÉÉúµÄÈ·¶¨ĞÔÕ½¶·ÖÖ×Ó£¬Ö§³ÖÍ¬ÖÖ×ÓÍêÕû¸´ÅÌ¡£
     setup.seed = seed_ ^ (static_cast<unsigned>(node.id + 1) * 1103515245u);
     out_setup = std::move(setup);
     step_ = AdventureStep::Battle;
@@ -110,7 +110,7 @@ void AdventureManager::FinishBattle(const BattleSnapshot& result) {
     step_ = AdventureStep::Lost;
     return;
   }
-  if (map_.CurrentNode().type == Nodetype::Boss) {
+  if (map_.CurrentNode().type == NodeType::Boss) {
     current_offers_.clear();
     step_ = AdventureStep::Won;
     return;

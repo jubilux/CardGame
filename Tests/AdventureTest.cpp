@@ -14,7 +14,7 @@
 
 namespace {
 
-// è½»é‡çº§æˆ˜æ–—æ•ˆæœè®°å½•æ¡©ï¼Œç”¨äºè„±ç¦» BattleManager ç‹¬ç«‹éªŒè¯æ•Œäººæ„å›¾æ‰§è¡Œã€‚
+// ÇáÁ¿¼¶Õ½¶·Ğ§¹û¼ÇÂ¼×®£¬ÓÃÓÚÍÑÀë BattleManager ¶ÀÁ¢ÑéÖ¤µĞÈËÒâÍ¼Ö´ĞĞ¡£
 class FakeBattleEffects final : public IBattleEffects {
  public:
   struct DamageEvent {
@@ -112,7 +112,7 @@ void TestSlimeCultistWraithBehaviors() {
   const std::vector<PlayerSnapshot> coop_players = {MakePlayer(1, 35, 48),
                                                     MakePlayer(2, 40, 40)};
 
-  // 1. å²è±å§†ï¼š22 HPï¼Œæ”»å‡» 5ï¼ŒåŒäººæŒ‰å›åˆå¥‡å¶è½®æ¢ç›®æ ‡ï¼ŒP1 æ­»äº¡æ—¶è‡ªåŠ¨åˆ‡å‘å­˜æ´» P2
+  // 1. Ê·À³Ä·£º22 HP£¬¹¥»÷ 5£¬Ë«ÈË°´»ØºÏÆæÅ¼ÂÖ»»Ä¿±ê£¬P1 ËÀÍöÊ±×Ô¶¯ÇĞÏò´æ»î P2
   auto slime = enemy_factory::Create(1);
   assert(slime->MaxHp() == 22);
   auto e_slime = MakeEnemy(101, 1, 22, 22);
@@ -135,7 +135,7 @@ void TestSlimeCultistWraithBehaviors() {
          fx.single_damages[0].amount == 5 &&
          fx.single_damages[0].source == 101);
 
-  // é¢„å‘Šç›®æ ‡ P1 é˜µäº¡æ—¶ï¼Œæ‰§è¡Œé˜¶æ®µè‡ªåŠ¨é‡å®šå‘è‡³å­˜æ´»é˜Ÿå‹ P2
+  // Ô¤¸æÄ¿±ê P1 ÕóÍöÊ±£¬Ö´ĞĞ½×¶Î×Ô¶¯ÖØ¶¨ÏòÖÁ´æ»î¶ÓÓÑ P2
   FakeBattleEffects fx_redirect;
   fx_redirect.alive_entities.erase(1);
   slime->ExecuteIntent(e_slime, fx_redirect);
@@ -143,7 +143,7 @@ void TestSlimeCultistWraithBehaviors() {
          fx_redirect.single_damages[0].target == 2 &&
          fx_redirect.single_damages[0].amount == 5);
 
-  // 2. ç°è¢ç¥­å¸ï¼š26 HPï¼Œç¬¬ 1/2 è½®ç„å‡†é«˜è¡€é‡ç©å®¶æ”»å‡» 4 + æ–½æ¯’ 2ï¼Œç¬¬ 3 è½®æŠ¤ç›¾ 7
+  // 2. »ÒÅÛ¼ÀË¾£º26 HP£¬µÚ 1/2 ÂÖÃé×¼¸ßÑªÁ¿Íæ¼Ò¹¥»÷ 4 + Ê©¶¾ 2£¬µÚ 3 ÂÖ»¤¶Ü 7
   auto cultist = enemy_factory::Create(2);
   assert(cultist->MaxHp() == 26);
   auto e_cultist = MakeEnemy(102, 2, 26, 26);
@@ -167,7 +167,7 @@ void TestSlimeCultistWraithBehaviors() {
   assert(fx_cultist.blocks.size() == 1 && fx_cultist.blocks[0].target == 102 &&
          fx_cultist.blocks[0].amount == 7);
 
-  // 3. é›¾æ¸¯å¹½å½±ï¼š30 HPï¼Œå¥‡æ•°è½®ç¾¤ä½“ AOE 4ï¼Œå¶æ•°è½®é‡å‡» 7
+  // 3. Îí¸ÛÓÄÓ°£º30 HP£¬ÆæÊıÂÖÈºÌå AOE 4£¬Å¼ÊıÂÖÖØ»÷ 7
   auto wraith = enemy_factory::Create(3);
   assert(wraith->MaxHp() == 30);
   auto e_wraith = MakeEnemy(103, 3, 30, 30);
@@ -189,7 +189,7 @@ void TestBossMidTurnEnrageAndIdempotency() {
   assert(boss->MaxHp() == 44);
   auto e = MakeEnemy(101, 4, 44, 44);
 
-  // å¸¸è§„é˜¶æ®µï¼šå¥‡æ•°è½®æ”»å‡» 6ï¼Œå¶æ•°è½®ç¾¤ä½“ 4 + æŠ¤ç›¾ 4
+  // ³£¹æ½×¶Î£ºÆæÊıÂÖ¹¥»÷ 6£¬Å¼ÊıÂÖÈºÌå 4 + »¤¶Ü 4
   auto r1 = boss->ChooseIntent(e, 1, players);
   assert(r1.type == IntentType::Attack && r1.value == 6 &&
          r1.target_player_id == 1);
@@ -197,7 +197,7 @@ void TestBossMidTurnEnrageAndIdempotency() {
   assert(r2.type == IntentType::AoeAttack && r2.value == 4 &&
          r2.secondary_value == 4);
 
-  // æ‰§è¡Œç¾¤ä½“ 4 + æŠ¤ç›¾ 4
+  // Ö´ĞĞÈºÌå 4 + »¤¶Ü 4
   FakeBattleEffects fx_aoe;
   e.intent = r2;
   boss->ExecuteIntent(e, fx_aoe);
@@ -206,13 +206,13 @@ void TestBossMidTurnEnrageAndIdempotency() {
   assert(fx_aoe.blocks.size() == 1 && fx_aoe.blocks[0].target == 101 &&
          fx_aoe.blocks[0].amount == 4);
 
-  // è¡€é‡ 23 (> 50%)ï¼šä¸è§¦å‘ç‹‚æš´
+  // ÑªÁ¿ 23 (> 50%)£º²»´¥·¢¿ñ±©
   e.hp = 23;
   e.intent = r1;
   assert(!boss->OnStatusChanged(e, 1, players).has_value());
   assert(!e.enraged);
 
-  // æœ¬å›åˆè¡€é‡è·Œè‡³ 22 (<= 50%)ï¼šç«‹å³è§¦å‘ç‹‚æš´é‡å‡» 10 å¹¶ç½® enraged = true
+  // ±¾»ØºÏÑªÁ¿µøÖÁ 22 (<= 50%)£ºÁ¢¼´´¥·¢¿ñ±©ÖØ»÷ 10 ²¢ÖÃ enraged = true
   e.hp = 22;
   auto changed = boss->OnStatusChanged(e, 1, players);
   assert(changed.has_value());
@@ -220,22 +220,22 @@ void TestBossMidTurnEnrageAndIdempotency() {
   assert(changed->type == IntentType::BuffAttack && changed->value == 10 &&
          changed->target_player_id == 1);
 
-  // å¹‚ç­‰éªŒè¯ï¼šåŒä¸€å›åˆç»§ç»­å—å‡»é™åˆ° 15 HPï¼Œä¸å†é‡å¤è§¦å‘å˜æ‹›
+  // ÃİµÈÑéÖ¤£ºÍ¬Ò»»ØºÏ¼ÌĞøÊÜ»÷½µµ½ 15 HP£¬²»ÔÙÖØ¸´´¥·¢±äÕĞ
   e.hp = 15;
   e.intent = *changed;
   assert(!boss->OnStatusChanged(e, 1, players).has_value());
 
-  // åˆ·æ–°åçš„ç‹‚æš´é‡å‡»å®é™…é€ æˆ 10 ç‚¹ä¼¤å®³
+  // Ë¢ĞÂºóµÄ¿ñ±©ÖØ»÷Êµ¼ÊÔì³É 10 µãÉËº¦
   FakeBattleEffects fx_enraged;
   boss->ExecuteIntent(e, fx_enraged);
   assert(fx_enraged.single_damages.size() == 1 &&
          fx_enraged.single_damages[0].amount == 10);
 
-  // ç‹‚æš´åä¸‹ä¸€è½®ä¾ç„¶é€‰æ‹©ç‹‚æš´é‡å‡» 10
+  // ¿ñ±©ºóÏÂÒ»ÂÖÒÀÈ»Ñ¡Ôñ¿ñ±©ÖØ»÷ 10
   auto next_round = boss->ChooseIntent(e, 2, players);
   assert(next_round.type == IntentType::BuffAttack && next_round.value == 10);
 
-  // å·²æ­»äº¡é¦–é¢†ä¸è§¦å‘å˜æ‹›
+  // ÒÑËÀÍöÊ×Áì²»´¥·¢±äÕĞ
   auto dead_boss = MakeEnemy(101, 4, 0, 44);
   assert(!boss->OnStatusChanged(dead_boss, 1, players).has_value());
   assert(!dead_boss.enraged);
@@ -245,7 +245,7 @@ void TestMapAndRewards() {
   MapManager map;
   assert(map.AllNodes().size() == 8);
   assert(map.CurrentNode().id == 0 &&
-         map.CurrentNode().type == Nodetype::Start);
+      map.CurrentNode().type == NodeType::Start);
   assert(map.CanEnter(1) && map.CanEnter(2));
   assert(!map.CanEnter(3) && !map.CanEnter(4) && !map.CanEnter(7));
   assert(!map.CanEnter(-1) && !map.CanEnter(99));
@@ -260,7 +260,7 @@ void TestMapAndRewards() {
   }
   assert(threw);
 
-  // ç§å­ç¡®å®šæ€§å‘ç‰Œæµ‹è¯•
+  // ÖÖ×ÓÈ·¶¨ĞÔ·¢ÅÆ²âÊÔ
   const auto offers_a = reward_manager::GetCardOffers(42, 1);
   const auto offers_b = reward_manager::GetCardOffers(42, 1);
   assert(offers_a.size() == 3);
@@ -274,7 +274,7 @@ void TestMapAndRewards() {
   assert(reward_manager::TakeCard(offers_a[1], offers_a, deck));
   assert(deck.size() == 3 && deck.back() == offers_a[1]);
 
-  // è¥åœ°é—ç‰©å»é‡è¿‡æ»¤
+  // ÓªµØÒÅÎïÈ¥ÖØ¹ıÂË
   const auto camp_all = reward_manager::GetAvailableCampRelics({1, 2});
   assert(camp_all.size() == 2);
   const auto camp_one = reward_manager::GetAvailableCampRelics({1, 2, 3});
@@ -282,7 +282,7 @@ void TestMapAndRewards() {
 }
 
 void TestAdventureAllFourRoutesAndEdgeCases() {
-  // éæ³•è§’è‰²ä¸éæ³•ä¾èµ–æ³¨å…¥é…ç½®æŠ›å‡º std::invalid_argument
+  // ·Ç·¨½ÇÉ«Óë·Ç·¨ÒÀÀµ×¢ÈëÅäÖÃÅ×³ö std::invalid_argument
   bool threw_bad_role = false;
   try {
     AdventureManager bad_run(99, 1);
@@ -302,7 +302,7 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
   }
   assert(threw_bad_setup);
 
-  // è¥åœ°å›è¡€ä¸Šé™æˆªæ–­ + æœªç»“æŸå¿«ç…§å¿½ç•¥éªŒè¯
+  // ÓªµØ»ØÑªÉÏÏŞ½Ø¶Ï + Î´½áÊø¿ìÕÕºöÂÔÑéÖ¤
   {
     PlayerSetup injected_hero{1, 44, {1, 3, 3}, {1, 2}};
     AdventureManager cap_run(injected_hero, 48, 5);
@@ -322,10 +322,10 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
     assert(cap_run.SkipReward());
     assert(cap_run.EnterNode(4, s));
     assert(cap_run.ChooseCampHeal(12));
-    assert(cap_run.Hero().hp == 48);  // 44 + 12 æˆªæ–­è‡³æœ€å¤§ç”Ÿå‘½ 48
+    assert(cap_run.Hero().hp == 48);  // 44 + 12 ½Ø¶ÏÖÁ×î´óÉúÃü 48
   }
 
-  // éå†å…¨éƒ¨ 4 æ¡åˆ†æ”¯è·¯çº¿ï¼š{1, 2} Ã— {5, 6}
+  // ±éÀúÈ«²¿ 4 Ìõ·ÖÖ§Â·Ïß£º{1, 2} ¡Á {5, 6}
   int route_index = 0;
   for (NodeId branch1 : {1, 2}) {
     for (NodeId branch2 : {5, 6}) {
@@ -339,13 +339,13 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       assert(run.MaxHp() == (role_id == 1 ? 48 : 40));
 
       BattleSetup setup;
-      // æ‹’ç»è·³å…³ä¸éæ³•è¥åœ°/å¥–åŠ±è°ƒç”¨
+      // ¾Ü¾øÌø¹ØÓë·Ç·¨ÓªµØ/½±Àøµ÷ÓÃ
       assert(!run.EnterNode(3, setup));
       assert(!run.ChooseCampHeal());
       assert(!run.TakeRewardCard(2));
       assert(!run.SkipReward());
 
-      // ç¬¬ 1 æˆ˜ï¼ˆåˆ†æ”¯ä¸€ï¼‰
+      // µÚ 1 Õ½£¨·ÖÖ§Ò»£©
       assert(run.EnterNode(branch1, setup));
       assert(run.Step() == AdventureStep::Battle);
       assert(setup.mode == GameMode::SinglePlayer);
@@ -365,12 +365,12 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       assert(offers1.size() == 3);
       assert(!run.TakeRewardCard(999));
       assert(run.TakeRewardCard(offers1[0]));
-      assert(!run.TakeRewardCard(offers1[0]));  // é˜²æ­¢é‡å¤é¢†å¥–
+      assert(!run.TakeRewardCard(offers1[0]));  // ·ÀÖ¹ÖØ¸´Áì½±
       expected_deck.push_back(offers1[0]);
       assert(run.Hero().deck == expected_deck);
       assert(run.Step() == AdventureStep::Map);
 
-      // ç¬¬ 2 æˆ˜ï¼ˆèŠ‚ç‚¹ 3ï¼šæ½®æ±ç å¤´åŒæ•Œæˆ˜ï¼‰
+      // µÚ 2 Õ½£¨½Úµã 3£º³±Ï«ÂëÍ·Ë«µĞÕ½£©
       assert(!run.EnterNode(4, setup));
       assert(run.EnterNode(3, setup));
       assert(setup.players[0].hp == 30);
@@ -389,23 +389,23 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       }
       assert(run.Step() == AdventureStep::Map);
 
-      // èŠ‚ç‚¹ 4ï¼šç¯å¡”è¥åœ°ï¼ˆå¶æ•°è·¯çº¿æµ‹è¯•å›è¡€ä¸Šé™ï¼Œå¥‡æ•°è·¯çº¿æµ‹è¯•é¢†å–é—ç‰©ï¼‰
+      // ½Úµã 4£ºµÆËşÓªµØ£¨Å¼ÊıÂ·Ïß²âÊÔ»ØÑªÉÏÏŞ£¬ÆæÊıÂ·Ïß²âÊÔÁìÈ¡ÒÅÎï£©
       assert(run.EnterNode(4, setup));
       assert(run.Step() == AdventureStep::Camp);
       if (route_index % 2 == 0) {
         assert(run.ChooseCampHeal(12));
         assert(run.Hero().hp == 36);
-        assert(!run.ChooseCampHeal(12));  // ç¦»å¼€è¥åœ°åä¸èƒ½å†å›è¡€
+        assert(!run.ChooseCampHeal(12));  // Àë¿ªÓªµØºó²»ÄÜÔÙ»ØÑª
       } else {
         const auto relics = run.AvailableCampRelics();
         assert(relics.size() == 2);
-        assert(!run.ChooseCampRelic(1));  // å·²æ‹¥æœ‰é—ç‰©æ‹’ç»
+        assert(!run.ChooseCampRelic(1));  // ÒÑÓµÓĞÒÅÎï¾Ü¾ø
         assert(run.ChooseCampRelic(3));
         assert(run.Hero().relics == (std::vector<RelicId>{1, 2, 3}));
       }
       assert(run.Step() == AdventureStep::Map);
 
-      // ç¬¬ 3 æˆ˜ï¼ˆåˆ†æ”¯äºŒï¼‰
+      // µÚ 3 Õ½£¨·ÖÖ§¶ş£©
       assert(!run.EnterNode(7, setup));
       assert(run.EnterNode(branch2, setup));
       assert(setup.players[0].deck == expected_deck);
@@ -414,7 +414,7 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       assert(run.Step() == AdventureStep::Reward);
       assert(run.SkipReward());
 
-      // ç¬¬ 4 æˆ˜ï¼ˆèŠ‚ç‚¹ 7ï¼šé¦–é¢†æ–­é’Ÿå®ˆå«ï¼‰
+      // µÚ 4 Õ½£¨½Úµã 7£ºÊ×Áì¶ÏÖÓÊØÎÀ£©
       assert(run.EnterNode(7, setup));
       assert(setup.enemy_kinds == (std::vector<int>{4}));
       win_snap.players[0].hp = 19;
@@ -427,7 +427,7 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
     }
   }
 
-  // æˆ˜è´¥åˆ†æ”¯éªŒè¯
+  // Õ½°Ü·ÖÖ§ÑéÖ¤
   AdventureManager defeat_run(2, 77);
   BattleSetup setup;
   assert(defeat_run.EnterNode(1, setup));

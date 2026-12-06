@@ -9,7 +9,7 @@
 struct MapNode {
   NodeId id = 0;
   std::string title;
-  Nodetype type = Nodetype::Battle;
+  NodeType type = NodeType::Battle;
   std::vector<int> enemy_kinds;
   std::vector<NodeId> next_nodes;
 
