@@ -13,7 +13,7 @@ using NodeId = int;
 enum class GameMode { SinglePlayer, Cooperative };
 enum class BattlePhase { Preparing, PlayerTurn, EnemyTurn, Victory, Defeat };
 enum class CardType { Attack, Skill, Power };
-enum class TargetType { Self, AllyOrself, SingleEnemy, AllEnemies, NoTarget };
+enum class TargetType { Self, AllyOrSelf, SingleEnemy, AllEnemies, NoTarget };
 enum class CardTag { Basic, Heavy, Defense, Poison, PoisonConsume, Draw, Energy, Coop, Aoe };
 enum class IntentType { Attack, Defend, PoisonAttack, AoeAttack, BuffAttack };
 enum class Nodetype { Start, Battle, Camp, Boss };
