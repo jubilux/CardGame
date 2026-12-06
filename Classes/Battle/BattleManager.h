@@ -1,8 +1,8 @@
 #pragma once
 
-#include "BattleSnapshot.h"
-#include "GameConfig.h"
-#include "GameTypes.h"
+#include "Common/BattleSnapshot.h"
+#include "Common/GameConfig.h"
+#include "Common/GameTypes.h"
 #include "IBattleEffects.h"
 
 // 阶段 0 空壳：只冻结公开命令入口与私有继承关系。

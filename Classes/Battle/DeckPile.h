@@ -1,7 +1,7 @@
 #pragma once
 #include <random>
 #include <vector>
-#include "BattleSnapshot.h"
+#include "Common/BattleSnapshot.h"
 
 // 阶段 0 空壳：仅冻结公开签名，实现见阶段 1 的 DeckPile.cpp
 // 合并 Deck / Hand / DiscardPile 三个紧凑牌堆类

@@ -2,25 +2,25 @@
 
 #include <string>
 
-#include "BattleSnapshot.h"
-#include "GameTypes.h"
+#include "Common/BattleSnapshot.h"
+#include "Common/GameTypes.h"
 
 namespace enemy_ai {
 
-// æ„é€ å•ä½“ç›´æ¥æ”»å‡»æ„å›¾ã€‚
+// ¹¹Ôìµ¥ÌåÖ±½Ó¹¥»÷ÒâÍ¼¡£
 IntentSnapshot MakeAttack(int damage, PlayerId target_player_id);
 
-// æ„é€ è‡ªèº«æŠ¤ç›¾æ„å›¾ã€‚
+// ¹¹Ôì×ÔÉí»¤¶ÜÒâÍ¼¡£
 IntentSnapshot MakeDefend(int block);
 
-// æ„é€ å•ä½“æ”»å‡»å¹¶é™„åŠ ä¸­æ¯’çš„æ„å›¾ã€‚
+// ¹¹Ôìµ¥Ìå¹¥»÷²¢¸½¼ÓÖĞ¶¾µÄÒâÍ¼¡£
 IntentSnapshot MakePoisonAttack(int damage, int poison_stacks,
                                 PlayerId target_player_id);
 
-// æ„é€ é’ˆå¯¹å…¨ä½“å­˜æ´»ç©å®¶çš„ç¾¤ä½“æ”»å‡»æ„å›¾ï¼ˆå¯é€‰é™„å¸¦è‡ªèº«æŠ¤ç›¾ï¼‰ã€‚
+// ¹¹ÔìÕë¶ÔÈ«Ìå´æ»îÍæ¼ÒµÄÈºÌå¹¥»÷ÒâÍ¼£¨¿ÉÑ¡¸½´ø×ÔÉí»¤¶Ü£©¡£
 IntentSnapshot MakeAoeAttack(int damage, int self_block = 0);
 
-// æ„é€ å¼ºåŒ–/ç‹‚æš´é‡å‡»æ„å›¾ï¼ˆå¦‚é¦–é¢†åŠè¡€å³æ—¶å˜æ‹›ï¼‰ã€‚
+// ¹¹ÔìÇ¿»¯/¿ñ±©ÖØ»÷ÒâÍ¼£¨ÈçÊ×Áì°ëÑª¼´Ê±±äÕĞ£©¡£
 IntentSnapshot MakeBuffAttack(int damage, PlayerId target_player_id,
                               const std::string& description = "Enraged Strike");
 

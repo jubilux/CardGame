@@ -4,8 +4,8 @@
 
 #include "cocos2d.h"
 
-#include "BattleSnapshot.h"
-#include "GameTypes.h"
+#include "Common/BattleSnapshot.h"
+#include "Common/GameTypes.h"
 
 // 阶段 0 空壳：顶部 HUD（回合数 / 当前行动方 / P1·P2 状态 / 菜单·重开）
 // 实现见阶段 2 的 BattleHUDLayer.cpp

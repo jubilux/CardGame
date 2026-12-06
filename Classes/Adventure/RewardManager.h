@@ -2,18 +2,18 @@
 
 #include <vector>
 
-#include "GameTypes.h"
+#include "Common/GameTypes.h"
 
 namespace reward_manager {
 
-// åŸºäºå†’é™©ç§å­ä¸èŠ‚ç‚¹ç¼–å·ï¼Œç¡®å®šæ€§åœ°ç”Ÿæˆ 3 å¼ äº’ä¸é‡å¤çš„æˆ˜åå€™é€‰ç‰Œã€‚
+// »ùÓÚÃ°ÏÕÖÖ×ÓÓë½Úµã±àºÅ£¬È·¶¨ĞÔµØÉú³É 3 ÕÅ»¥²»ÖØ¸´µÄÕ½ºóºòÑ¡ÅÆ¡£
 std::vector<CardId> GetCardOffers(unsigned seed, NodeId node_id);
 
-// æ ¡éªŒæ‰€é€‰ç‰Œå±äºæœ¬æ¬¡å€™é€‰åˆ—è¡¨ååŠ å…¥æ°¸ä¹…ç‰Œç»„ï¼›éæ³•é€‰æ‹©è¿”å› false ä¸”æ— å‰¯ä½œç”¨ã€‚
+// Ğ£ÑéËùÑ¡ÅÆÊôÓÚ±¾´ÎºòÑ¡ÁĞ±íºó¼ÓÈëÓÀ¾ÃÅÆ×é£»·Ç·¨Ñ¡Ôñ·µ»Ø false ÇÒÎŞ¸±×÷ÓÃ¡£
 bool TakeCard(CardId chosen, const std::vector<CardId>& offers,
               std::vector<CardId>& permanent_deck);
 
-// è¿”å›ç¯å¡”è¥åœ°å¯ä¾›é¢†å–çš„æœªæ‹¥æœ‰é—ç‰©åˆ—è¡¨ï¼ˆä» {3, 4} ä¸­è¿‡æ»¤å·²æ‹¥æœ‰é¡¹ï¼‰ã€‚
+// ·µ»ØµÆËşÓªµØ¿É¹©ÁìÈ¡µÄÎ´ÓµÓĞÒÅÎïÁĞ±í£¨´Ó {3, 4} ÖĞ¹ıÂËÒÑÓµÓĞÏî£©¡£
 std::vector<RelicId> GetAvailableCampRelics(
     const std::vector<RelicId>& owned_relics);
 

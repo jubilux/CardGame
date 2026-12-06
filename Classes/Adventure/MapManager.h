@@ -3,9 +3,9 @@
 #include <string>
 #include <vector>
 
-#include "GameTypes.h"
+#include "Common/GameTypes.h"
 
-// ç« èŠ‚åˆ†æ”¯åœ°å›¾èŠ‚ç‚¹ï¼ˆæ³¨æ„ï¼šå¤ç”¨ Common/GameTypes.h ä¸­å®šä¹‰çš„ Nodetype æšä¸¾ï¼‰ã€‚
+// ÕÂ½Ú·ÖÖ§µØÍ¼½Úµã£¨×¢Òâ£º¸´ÓÃ Common/GameTypes.h ÖĞ¶¨ÒåµÄ Nodetype Ã¶¾Ù£©¡£
 struct MapNode {
   NodeId id = 0;
   std::string title;
@@ -16,7 +16,7 @@ struct MapNode {
   bool LeadsTo(NodeId other) const;
 };
 
-// å•æœºç¬¬ 1 ç« ã€Šé›¾æ¸¯ã€‹8 èŠ‚ç‚¹ 4 æ¡è·¯çº¿åˆ†æ”¯åœ°å›¾ç®¡ç†å™¨ã€‚
+// µ¥»úµÚ 1 ÕÂ¡¶Îí¸Û¡·8 ½Úµã 4 ÌõÂ·Ïß·ÖÖ§µØÍ¼¹ÜÀíÆ÷¡£
 class MapManager {
  public:
   MapManager();

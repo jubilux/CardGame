@@ -1,6 +1,6 @@
 #pragma once
 
-#include "BattleSnapshot.h"
+#include "Common/BattleSnapshot.h"
 
 // 阶段 0 空壳：无状态纯函数，实现见阶段 1 的 EffectResolver.cpp
 

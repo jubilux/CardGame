@@ -3,15 +3,15 @@
 #include <vector>
 
 #include "Adventure/MapManager.h"
-#include "BattleSnapshot.h"
-#include "GameConfig.h"
-#include "GameTypes.h"
+#include "Common/BattleSnapshot.h"
+#include "Common/GameConfig.h"
+#include "Common/GameTypes.h"
 
 enum class AdventureStep { Map, Battle, Camp, Reward, Won, Lost };
 
-// å•æœºå†’é™©æˆ˜å½¹çŠ¶æ€æœºï¼š
-// è´Ÿè´£ç»´æŠ¤ç¬¬ 1 ç« åˆ†æ”¯è¿›åº¦ã€è§’è‰²è·¨æˆ˜ç”Ÿå‘½å€¼ã€æ°¸ä¹…ç‰Œç»„ã€é—ç‰©ä¸éšæœºç§å­ï¼Œ
-// ä¸ BattleManager ä¹‹é—´ä»…é€šè¿‡ BattleSetupï¼ˆå…¥å‚ï¼‰å’Œ BattleSnapshotï¼ˆå›ä¼ ï¼‰äº¤äº’ã€‚
+// µ¥»úÃ°ÏÕÕ½ÒÛ×´Ì¬»ú£º
+// ¸ºÔğÎ¬»¤µÚ 1 ÕÂ·ÖÖ§½ø¶È¡¢½ÇÉ«¿çÕ½ÉúÃüÖµ¡¢ÓÀ¾ÃÅÆ×é¡¢ÒÅÎïÓëËæ»úÖÖ×Ó£¬
+// Óë BattleManager Ö®¼ä½öÍ¨¹ı BattleSetup£¨Èë²Î£©ºÍ BattleSnapshot£¨»Ø´«£©½»»¥¡£
 class AdventureManager {
  public:
   explicit AdventureManager(int character_id, unsigned seed = 1);
@@ -27,18 +27,18 @@ class AdventureManager {
   }
   std::vector<RelicId> AvailableCampRelics() const;
 
-  // ä» Map çŠ¶æ€è¿›å…¥ç›¸é‚»èŠ‚ç‚¹ï¼›è‹¥ä¸ºæˆ˜æ–—/é¦–é¢†èŠ‚ç‚¹åˆ™å¡«å…… out_setup å¹¶åˆ‡è‡³ Battleï¼Œ
-  // è‹¥ä¸ºè¥åœ°èŠ‚ç‚¹åˆ™åˆ‡è‡³ Campï¼›éæ³•çŠ¶æ€æˆ–éç›¸é‚»èŠ‚ç‚¹è¿”å› false ä¸”æ— å‰¯ä½œç”¨ã€‚
+  // ´Ó Map ×´Ì¬½øÈëÏàÁÚ½Úµã£»ÈôÎªÕ½¶·/Ê×Áì½ÚµãÔòÌî³ä out_setup ²¢ÇĞÖÁ Battle£¬
+  // ÈôÎªÓªµØ½ÚµãÔòÇĞÖÁ Camp£»·Ç·¨×´Ì¬»ò·ÇÏàÁÚ½Úµã·µ»Ø false ÇÒÎŞ¸±×÷ÓÃ¡£
   bool EnterNode(NodeId id, BattleSetup& out_setup);
 
-  // è¥åœ°ä¼‘æ•´äºŒé€‰ä¸€ï¼šå›å¤ç”Ÿå‘½ï¼ˆä¸è¶…è¿‡æœ€å¤§ç”Ÿå‘½ï¼‰æˆ–é¢†å–æœªæ‹¥æœ‰é—ç‰©ã€‚
+  // ÓªµØĞİÕû¶şÑ¡Ò»£º»Ø¸´ÉúÃü£¨²»³¬¹ı×î´óÉúÃü£©»òÁìÈ¡Î´ÓµÓĞÒÅÎï¡£
   bool ChooseCampHeal(int heal_amount = 12);
   bool ChooseCampRelic(RelicId relic_id);
 
-  // æˆ˜æ–—ç»“æŸååŒæ­¥å‰©ä½™ç”Ÿå‘½å¹¶æ ¹æ®èƒœè´Ÿä¸èŠ‚ç‚¹ç±»å‹æ¨è¿›çŠ¶æ€æœºã€‚
+  // Õ½¶·½áÊøºóÍ¬²½Ê£ÓàÉúÃü²¢¸ù¾İÊ¤¸ºÓë½ÚµãÀàĞÍÍÆ½ø×´Ì¬»ú¡£
   void FinishBattle(const BattleSnapshot& result);
 
-  // æˆ˜å 3 é€‰ 1 é¢†ç‰ŒåŠ å…¥æ°¸ä¹…ç‰Œç»„ï¼Œæˆ–è·³è¿‡å¥–åŠ±è¿”å›åœ°å›¾ã€‚
+  // Õ½ºó 3 Ñ¡ 1 ÁìÅÆ¼ÓÈëÓÀ¾ÃÅÆ×é£¬»òÌø¹ı½±Àø·µ»ØµØÍ¼¡£
   bool TakeRewardCard(CardId id);
   bool SkipReward();
 

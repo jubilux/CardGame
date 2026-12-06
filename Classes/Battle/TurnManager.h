@@ -2,7 +2,7 @@
 
 #include <vector>
 
-#include "BattleSnapshot.h"
+#include "Common/BattleSnapshot.h"
 
 // 阶段 0 空壳：双人回合流转，实现见阶段 1 的 TurnManager.cpp
 
