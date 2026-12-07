@@ -2,17 +2,17 @@
 
 #include "cocos2d.h"
 
-#include "BattleSnapshot.h"
+#include "Common/BattleSnapshot.h"
 
-class GameSession;  // Ç°ÏòÉùÃ÷£º²»·´ÏòÒÀÀµ Network/
+class GameSession;  // å‰å‘å£°æ˜ï¼šä¸åå‘ä¾èµ– Network/
 
-// ½×¶Î 0 ¿Õ¿Ç£º1280x720 ·ÖÇøÕ½¶·Ö÷³¡¾°£¬ÊµÏÖ¼û½×¶Î 2 µÄ BattleScene.cpp
+// é˜¶æ®µ 0 ç©ºå£³ï¼š1280x720 åˆ†åŒºæˆ˜æ–—ä¸»åœºæ™¯ï¼Œå®ç°è§é˜¶æ®µ 2 çš„ BattleScene.cpp
 
 class BattleScene : public cocos2d::Scene
 {
 public:
     static BattleScene* CreateScene(GameSession* session);
 
-    // µ¥ÏòÊı¾İÁ÷£º¶ÁÈ¡¿ìÕÕºó¾Ö²¿Ë¢ĞÂ¸÷×ÓÊÓÍ¼£¬²»±©Â¶¿É±äÄÚ²¿ÈİÆ÷
+    // å•å‘æ•°æ®æµï¼šè¯»å–å¿«ç…§åå±€éƒ¨åˆ·æ–°å„å­è§†å›¾ï¼Œä¸æš´éœ²å¯å˜å†…éƒ¨å®¹å™¨
     void RefreshFromSnapshot();
 };

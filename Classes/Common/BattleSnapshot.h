@@ -18,8 +18,8 @@ struct IntentSnapshot
 {
 	IntentType type = IntentType::Attack;
 	int value = 0;
-	int secondary_value = 0;    //ÈçÊ©¶¾²ãÊı»ò¸½¼Ó»¤¶ÜÖµ
-	PlayerId target_player_id = 0;    //0±íÊ¾ÈºÌå/×ÔÉí£¬1/2±íÊ¾Ãé×¼¶ÔÓ¦Íæ¼Ò
+	int secondary_value = 0;    //å¦‚æ–½æ¯’å±‚æ•°æˆ–é™„åŠ æŠ¤ç›¾å€¼
+	PlayerId target_player_id = 0;    //0è¡¨ç¤ºç¾¤ä½“/è‡ªèº«ï¼Œ1/2è¡¨ç¤ºç„å‡†å¯¹åº”ç©å®¶
 	std::string description;
 };
 struct PlayerSnapshot:Vitals
@@ -33,7 +33,7 @@ struct EnemySnapshot :Vitals
 {
 	EnemyId id = 0;
 	int kind = 0;
-	bool enraged = false;    //Ê×Áì°ëÑª¿ñ±©ÃİµÈ±ê¼Ç
+	bool enraged = false;    //é¦–é¢†åŠè¡€ç‹‚æš´å¹‚ç­‰æ ‡è®°
 	IntentSnapshot intent;
 };
 struct BattleSnapshot

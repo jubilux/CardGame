@@ -7,35 +7,35 @@
 #include "Common/BattleSnapshot.h"
 #include "Battle/IBattleEffects.h"
 
-// µĞÈËĞĞÎª²ßÂÔ³éÏó»ùÀà£º
-// µĞÈË¶ÔÏó½ö³ÖÓĞÎŞ×´Ì¬²ßÂÔÂß¼­£¬Õ½¶·ÖĞµÄ¿É±äÉúÃü/»¤¶Ü/¶¾²ã/¿ñ±©±ê¼Ç
-// Í³Ò»ÓÉ BattleManager ÖĞµÄ EnemySnapshot Î¬»¤¡£
+// æ•Œäººè¡Œä¸ºç­–ç•¥æŠ½è±¡åŸºç±»ï¼š
+// æ•Œäººå¯¹è±¡ä»…æŒæœ‰æ— çŠ¶æ€ç­–ç•¥é€»è¾‘ï¼Œæˆ˜æ–—ä¸­çš„å¯å˜ç”Ÿå‘½/æŠ¤ç›¾/æ¯’å±‚/ç‹‚æš´æ ‡è®°
+// ç»Ÿä¸€ç”± BattleManager ä¸­çš„ EnemySnapshot ç»´æŠ¤ã€‚
 class Enemy {
  public:
   virtual int Kind() const = 0;
   virtual std::string Name() const = 0;
   virtual int MaxHp() const = 0;
 
-  // ÂÖ³õ¾ö²ßÏÂÒ»»ØºÏĞĞ¶¯ÒâÍ¼¼°Ä¿±ê¡£
+  // è½®åˆå†³ç­–ä¸‹ä¸€å›åˆè¡ŒåŠ¨æ„å›¾åŠç›®æ ‡ã€‚
   virtual IntentSnapshot ChooseIntent(
       const EnemySnapshot& self, int round,
       const std::vector<PlayerSnapshot>& players) const = 0;
 
-  // ±¾»ØºÏÊÜ»÷»ò×´Ì¬±ä»¯ºó¼ì²éÊÇ·ñÁ¢¼´±äÕĞ£¨ÃİµÈ£»ÎŞ±ä»¯·µ»Ø std::nullopt£©¡£
+  // æœ¬å›åˆå—å‡»æˆ–çŠ¶æ€å˜åŒ–åæ£€æŸ¥æ˜¯å¦ç«‹å³å˜æ‹›ï¼ˆå¹‚ç­‰ï¼›æ— å˜åŒ–è¿”å› std::nulloptï¼‰ã€‚
   virtual std::optional <IntentSnapshot> OnStatusChanged(
       EnemySnapshot& /*self*/, int /*round*/,
       const std::vector<PlayerSnapshot>& /*players*/) const {
     return std::nullopt;
   }
 
-  // °´¿ìÕÕÖĞÒÑËø¶¨µÄÒâÍ¼Ö´ĞĞĞ§¹û£¬È·±£½çÃæÔ¤¸æÓëÊµ¼Ê½áËãÊıÖµÍêÈ«Ò»ÖÂ¡£
+  // æŒ‰å¿«ç…§ä¸­å·²é”å®šçš„æ„å›¾æ‰§è¡Œæ•ˆæœï¼Œç¡®ä¿ç•Œé¢é¢„å‘Šä¸å®é™…ç»“ç®—æ•°å€¼å®Œå…¨ä¸€è‡´ã€‚
   virtual void ExecuteIntent(const EnemySnapshot& self,
                              IBattleEffects& fx) const;
 
   virtual ~Enemy() = default;
 };
 
-// Kind 1£ºÄı½ºÊ·À³Ä·£¨22 HP£©£¬¹Ì¶¨¹¥»÷ 5£¬Ë«ÈËÄ£Ê½ÏÂ°´»ØºÏÆæÅ¼ÂÖ»»Ä¿±ê¡£
+// Kind 1ï¼šå‡èƒ¶å²è±å§†ï¼ˆ22 HPï¼‰ï¼Œå›ºå®šæ”»å‡» 5ï¼ŒåŒäººæ¨¡å¼ä¸‹æŒ‰å›åˆå¥‡å¶è½®æ¢ç›®æ ‡ã€‚
 class SlimeEnemy final : public Enemy {
  public:
   int Kind() const override { return 1; }
@@ -46,7 +46,7 @@ class SlimeEnemy final : public Enemy {
       const std::vector<PlayerSnapshot>& players) const override;
 };
 
-// Kind 2£º»ÒÅÛ¼ÀË¾£¨26 HP£©£¬µÚ 1/2 ÂÖ¹¥»÷ 4 + Ê©¶¾ 2 ²ã£¬Ã¿µÚ 3 ÂÖ»¤¶Ü 7¡£
+// Kind 2ï¼šç°è¢ç¥­å¸ï¼ˆ26 HPï¼‰ï¼Œç¬¬ 1/2 è½®æ”»å‡» 4 + æ–½æ¯’ 2 å±‚ï¼Œæ¯ç¬¬ 3 è½®æŠ¤ç›¾ 7ã€‚
 class CultistEnemy final : public Enemy {
  public:
   int Kind() const override { return 2; }
@@ -57,7 +57,7 @@ class CultistEnemy final : public Enemy {
       const std::vector<PlayerSnapshot>& players) const override;
 };
 
-// Kind 3£ºÎí¸ÛÓÄÓ°£¨30 HP£©£¬ÆæÊıÂÖÈ«Ìå AOE 4£¬Å¼ÊıÂÖµ¥Ìå¸ßÉË 7¡£
+// Kind 3ï¼šé›¾æ¸¯å¹½å½±ï¼ˆ30 HPï¼‰ï¼Œå¥‡æ•°è½®å…¨ä½“ AOE 4ï¼Œå¶æ•°è½®å•ä½“é«˜ä¼¤ 7ã€‚
 class WraithEnemy final : public Enemy {
  public:
   int Kind() const override { return 3; }
@@ -68,8 +68,8 @@ class WraithEnemy final : public Enemy {
       const std::vector<PlayerSnapshot>& players) const override;
 };
 
-// Kind 4£º¶ÏÖÓÊØÎÀÊ×Áì£¨44 HP£©£¬³£¹æ½×¶ÎÂÖ»»¹¥»÷ 6 ÓëÈ«Ìå 4+»¤¶Ü 4£»
-// ±¾»ØºÏÉúÃüÊ×´ÎµøÖÁ <= 50%£¨<= 22 HP£©Ê±Á¢¼´±äÕĞÎª¿ñ±©ÖØ»÷ 10 ²¢Ë¢ĞÂÒâÍ¼¡£
+// Kind 4ï¼šæ–­é’Ÿå®ˆå«é¦–é¢†ï¼ˆ44 HPï¼‰ï¼Œå¸¸è§„é˜¶æ®µè½®æ¢æ”»å‡» 6 ä¸å…¨ä½“ 4+æŠ¤ç›¾ 4ï¼›
+// æœ¬å›åˆç”Ÿå‘½é¦–æ¬¡è·Œè‡³ <= 50%ï¼ˆ<= 22 HPï¼‰æ—¶ç«‹å³å˜æ‹›ä¸ºç‹‚æš´é‡å‡» 10 å¹¶åˆ·æ–°æ„å›¾ã€‚
 class BossEnemy final : public Enemy {
  public:
   int Kind() const override { return 4; }

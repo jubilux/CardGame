@@ -5,7 +5,7 @@
 
 #include "Common/GameTypes.h"
 
-// ÕÂ½Ú·ÖÖ§µØÍ¼½Úµã£¨×¢Òâ£º¸´ÓÃ Common/GameTypes.h ÖĞ¶¨ÒåµÄ Nodetype Ã¶¾Ù£©¡£
+// ç« èŠ‚åˆ†æ”¯åœ°å›¾èŠ‚ç‚¹ï¼ˆæ³¨æ„ï¼šå¤ç”¨ Common/GameTypes.h ä¸­å®šä¹‰çš„ Nodetype æšä¸¾ï¼‰ã€‚
 struct MapNode {
   NodeId id = 0;
   std::string title;
@@ -16,7 +16,7 @@ struct MapNode {
   bool LeadsTo(NodeId other) const;
 };
 
-// µ¥»úµÚ 1 ÕÂ¡¶Îí¸Û¡·8 ½Úµã 4 ÌõÂ·Ïß·ÖÖ§µØÍ¼¹ÜÀíÆ÷¡£
+// å•æœºç¬¬ 1 ç« ã€Šé›¾æ¸¯ã€‹8 èŠ‚ç‚¹ 4 æ¡è·¯çº¿åˆ†æ”¯åœ°å›¾ç®¡ç†å™¨ã€‚
 class MapManager {
  public:
   MapManager();

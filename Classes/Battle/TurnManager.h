@@ -4,12 +4,12 @@
 
 #include "Common/BattleSnapshot.h"
 
-// ½×¶Î 0 ¿Õ¿Ç£ºË«ÈË»ØºÏÁ÷×ª£¬ÊµÏÖ¼û½×¶Î 1 µÄ TurnManager.cpp
+// é˜¶æ®µ 0 ç©ºå£³ï¼šåŒäººå›åˆæµè½¬ï¼Œå®ç°è§é˜¶æ®µ 1 çš„ TurnManager.cpp
 
 namespace turn_manager
 {
 
-	// ·µ»Ø after Ö®ºóÏÂÒ»¸ö´æ»îÍæ¼ÒµÄ PlayerId£»ÎŞÈË´æ»î·µ»Ø 0
+	// è¿”å› after ä¹‹åä¸‹ä¸€ä¸ªå­˜æ´»ç©å®¶çš„ PlayerIdï¼›æ— äººå­˜æ´»è¿”å› 0
 	PlayerId NextAlivePlayer(const std::vector<PlayerSnapshot>& players, PlayerId after);
 
 }  // namespace turn_manager

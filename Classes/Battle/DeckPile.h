@@ -3,8 +3,8 @@
 #include <vector>
 #include "Common/BattleSnapshot.h"
 
-// ½×¶Î 0 ¿Õ¿Ç£º½ö¶³½á¹«¿ªÇ©Ãû£¬ÊµÏÖ¼û½×¶Î 1 µÄ DeckPile.cpp
-// ºÏ²¢ Deck / Hand / DiscardPile Èı¸ö½ô´ÕÅÆ¶ÑÀà
+// é˜¶æ®µ 0 ç©ºå£³ï¼šä»…å†»ç»“å…¬å¼€ç­¾åï¼Œå®ç°è§é˜¶æ®µ 1 çš„ DeckPile.cpp
+// åˆå¹¶ Deck / Hand / DiscardPile ä¸‰ä¸ªç´§å‡‘ç‰Œå †ç±»
 
 class DiscardPile
 {
@@ -18,7 +18,7 @@ class Deck
 {
 public:
     void Reset(std::vector<CardSnapshot> batch, std::mt19937& rng);
-    // ³éÅÆ¶ÑÎª¿ÕÊ±ÄÚ²¿°Ñ DiscardPile Ï´»Ø£»Á½¶Ñ½Ô¿Õ·µ»Ø false
+    // æŠ½ç‰Œå †ä¸ºç©ºæ—¶å†…éƒ¨æŠŠ DiscardPile æ´—å›ï¼›ä¸¤å †çš†ç©ºè¿”å› false
     bool Draw(DiscardPile& discard, std::mt19937& rng, CardSnapshot& out);
     int Size() const;
 };

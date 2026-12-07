@@ -5,7 +5,7 @@
 
 #include "Common/GameConfig.h"  // config::kMaxLogLines = 64
 
-// ½×¶Î 0 ¿Õ¿Ç£º»·ĞÎ±£Áô×î½ü 64 Ìõ£¬ÊµÏÖ¼û½×¶Î 1 µÄ BattleLog.cpp
+// é˜¶æ®µ 0 ç©ºå£³ï¼šç¯å½¢ä¿ç•™æœ€è¿‘ 64 æ¡ï¼Œå®ç°è§é˜¶æ®µ 1 çš„ BattleLog.cpp
 
 class BattleLog
 {

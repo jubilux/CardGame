@@ -7,8 +7,8 @@
 #include "Common/BattleSnapshot.h"
 #include "Common/GameTypes.h"
 
-// ½×¶Î 0 ¿Õ¿Ç£º¶¥²¿ HUD£¨»ØºÏÊı / µ±Ç°ĞĞ¶¯·½ / P1¡¤P2 ×´Ì¬ / ²Ëµ¥¡¤ÖØ¿ª£©
-// ÊµÏÖ¼û½×¶Î 2 µÄ BattleHUDLayer.cpp
+// é˜¶æ®µ 0 ç©ºå£³ï¼šé¡¶éƒ¨ HUDï¼ˆå›åˆæ•° / å½“å‰è¡ŒåŠ¨æ–¹ / P1Â·P2 çŠ¶æ€ / èœå•Â·é‡å¼€ï¼‰
+// å®ç°è§é˜¶æ®µ 2 çš„ BattleHUDLayer.cpp
 
 class BattleHUDLayer : public cocos2d::Layer
 {

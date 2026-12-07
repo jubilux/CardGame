@@ -5,7 +5,7 @@
 
 #include "cocos2d.h"
 
-// ╫в╤н 0 ©у©гё╨©иуш╣Ч╡Ю╠ъу╫╤╥хуж╬цФ╟Её╛й╣ож╪Ш╫в╤н 2 ╣д BattleLogPanel.cpp
+// И≤╤Ф╝╣ 0 Г╘╨ЕёЁО╪ Е▐╞Ф┼≤Е▐═Д╬╖Х╬╧Ф┬≤Ф√≈Ф≈╔Е©≈И²╒Ф²©О╪▄Е╝·Г▌╟Х╖│И≤╤Ф╝╣ 2 Г └ BattleLogPanel.cpp
 
 class BattleLogPanel : public cocos2d::Node
 {

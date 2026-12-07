@@ -2,15 +2,15 @@
 
 #include "Common/BattleSnapshot.h"
 
-// ½×¶Î 0 ¿Õ¿Ç£ºÎŞ×´Ì¬´¿º¯Êı£¬ÊµÏÖ¼û½×¶Î 1 µÄ EffectResolver.cpp
+// é˜¶æ®µ 0 ç©ºå£³ï¼šæ— çŠ¶æ€çº¯å‡½æ•°ï¼Œå®ç°è§é˜¶æ®µ 1 çš„ EffectResolver.cpp
 
 namespace effect_resolver
 {
 
-	// Ö±½ÓÉËº¦£ºÏÈ¿Û»¤¶Ü£¬Òç³ö¿Û HP£»»¤¶ÜÓë HP ÏÂÏŞ¾ùÎª 0
+	// ç›´æ¥ä¼¤å®³ï¼šå…ˆæ‰£æŠ¤ç›¾ï¼Œæº¢å‡ºæ‰£ HPï¼›æŠ¤ç›¾ä¸ HP ä¸‹é™å‡ä¸º 0
 	void ApplyDamage(Vitals& target, int amount);
 
-	// ÖĞ¶¾½áËã£ºÈÆ¹ı»¤¶ÜÖ±½Ó¿Û HP£¨ÊıÖµ = µ±Ç°²ãÊı£©£¬Ëæºó²ãÊı -1£¨×îµÍ 0£©
+	// ä¸­æ¯’ç»“ç®—ï¼šç»•è¿‡æŠ¤ç›¾ç›´æ¥æ‰£ HPï¼ˆæ•°å€¼ = å½“å‰å±‚æ•°ï¼‰ï¼Œéšåå±‚æ•° -1ï¼ˆæœ€ä½ 0ï¼‰
 	void TickPoison(Vitals& target);
 
 }  // namespace effect_resolver

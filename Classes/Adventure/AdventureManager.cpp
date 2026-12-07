@@ -8,7 +8,7 @@
 
 namespace {
 
-// ½ÇÉ«¿ª¾ÖÅäÖÃ½âÎö£¨ÓëÉè¼ÆÎÄµµµÚ 1.1 ½ÚÑÏ¸ñÒ»ÖÂ£»Î´Öª½ÇÉ«Å×³öÒì³££©¡£
+// è§’è‰²å¼€å±€é…ç½®è§£æï¼ˆä¸è®¾è®¡æ–‡æ¡£ç¬¬ 1.1 èŠ‚ä¸¥æ ¼ä¸€è‡´ï¼›æœªçŸ¥è§’è‰²æŠ›å‡ºå¼‚å¸¸ï¼‰ã€‚
 PlayerSetup BuildDefaultHero(int character_id, int& out_max_hp) {
   PlayerSetup hero;
   hero.character_id = character_id;
@@ -66,7 +66,7 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
     setup.mode = GameMode::SinglePlayer;
     setup.players = {hero_};
     setup.enemy_kinds = node.enemy_kinds;
-    // Ã¿½ÚµãÊ¹ÓÃÓÉÕ½ÒÛÖÖ×ÓÅÉÉúµÄÈ·¶¨ĞÔÕ½¶·ÖÖ×Ó£¬Ö§³ÖÍ¬ÖÖ×ÓÍêÕû¸´ÅÌ¡£
+    // æ¯èŠ‚ç‚¹ä½¿ç”¨ç”±æˆ˜å½¹ç§å­æ´¾ç”Ÿçš„ç¡®å®šæ€§æˆ˜æ–—ç§å­ï¼Œæ”¯æŒåŒç§å­å®Œæ•´å¤ç›˜ã€‚
     setup.seed = seed_ ^ (static_cast<unsigned>(node.id + 1) * 1103515245u);
     out_setup = std::move(setup);
     step_ = AdventureStep::Battle;
