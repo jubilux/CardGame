@@ -8,6 +8,7 @@
 #include "Common/GameTypes.h"
 #include "cocos2d.h"
 
+class AdventureManager;
 class GameSession;
 
 // 分支地图界面只读展示数据（与 GameSession 解耦，便于独立测试与复用）。
@@ -35,6 +36,9 @@ class MapScene : public cocos2d::Scene {
  public:
   // 冻结跨模块入口（待成员四合入 GameSession 与成员二合入 UIHelper 后接入）。
   static MapScene* CreateScene(GameSession* session);
+
+  // 从单机战役状态与成员二角色工厂组装地图展示数据。
+  static MapSceneData BuildDataFromAdventure(const AdventureManager& adventure);
 
   // 独立数据/回调驱动入口（零跨成员实现依赖，可直接验证界面渲染）。
   static MapScene* CreateWithData(const MapSceneData& data,

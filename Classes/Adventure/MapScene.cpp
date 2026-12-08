@@ -3,8 +3,11 @@
 #include <array>
 #include <cstddef>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
+#include "Adventure/AdventureManager.h"
+#include "Cards/Character.h"
 #include "audio/include/AudioEngine.h"
 #include "ui/CocosGUI.h"
 
@@ -82,9 +85,29 @@ cocos2d::ui::Button* CreateHeaderButton(const std::string& title,
 }  // namespace
 
 MapScene* MapScene::CreateScene(GameSession* /*session*/) {
-  // 待成员四合入 GameSession 与成员二合入 UIHelper 后，在此处从 session 组装
-  // MapSceneData 与回调并转发至 CreateWithData。
+  // 待成员四合入 GameSession 与成员二合入 UIHelper 后，在此处调用
+  // BuildDataFromAdventure(*session->Adventure()) 并转发至 CreateWithData。
   return nullptr;
+}
+
+MapSceneData MapScene::BuildDataFromAdventure(
+    const AdventureManager& adventure) {
+  MapSceneData data;
+  data.route = &adventure.Route();
+  data.hp = adventure.Hero().hp;
+  data.max_hp = adventure.MaxHp();
+  data.deck_size = adventure.Hero().deck.size();
+  data.relic_count = adventure.Hero().relics.size();
+  data.seed = adventure.Seed();
+  try {
+    const auto role = Character::Create(adventure.Hero().character_id);
+    if (role && role->Name() != nullptr) {
+      data.hero_name = role->Name();
+    }
+  } catch (const std::invalid_argument&) {
+    data.hero_name = "Adventurer";
+  }
+  return data;
 }
 
 MapScene* MapScene::CreateWithData(const MapSceneData& data,

@@ -4,8 +4,10 @@
 #include <functional>
 #include <string>
 
+#include "Common/BattleSnapshot.h"
 #include "cocos2d.h"
 
+class AdventureManager;
 class GameSession;
 
 struct ResultSceneData {
@@ -31,6 +33,12 @@ class ResultScene : public cocos2d::Scene {
  public:
   // 冻结跨模块入口（待成员四合入 GameSession 后接入）。
   static ResultScene* CreateScene(GameSession* session);
+
+  // 从单机战役状态或联机终局快照组装结算数据。
+  static ResultSceneData BuildDataFromAdventure(
+      const AdventureManager& adventure);
+  static ResultSceneData BuildDataFromCoopSnapshot(
+      const BattleSnapshot& snapshot);
 
   static ResultScene* CreateWithData(const ResultSceneData& data,
                                      ResultSceneCallbacks callbacks);

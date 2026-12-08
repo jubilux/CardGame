@@ -7,6 +7,7 @@
 #include "Common/GameTypes.h"
 #include "cocos2d.h"
 
+class AdventureManager;
 class GameSession;
 
 enum class RewardSceneMode { CardReward, CampRest };
@@ -50,6 +51,10 @@ class RewardScene : public cocos2d::Scene {
   // 冻结跨模块入口（待成员二合入 CardFactory/Relic/UIHelper 及成员四合入
   // GameSession 后接入）。
   static RewardScene* CreateScene(GameSession* session);
+
+  // 从单机战役状态与成员二 CardFactory / Relic 组装真实名称、费用与效果说明。
+  static RewardSceneData BuildDataFromAdventure(
+      const AdventureManager& adventure);
 
   static RewardScene* CreateWithData(const RewardSceneData& data,
                                      RewardSceneCallbacks callbacks);

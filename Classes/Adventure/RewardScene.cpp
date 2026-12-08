@@ -3,8 +3,12 @@
 #include <algorithm>
 #include <cstddef>
 #include <sstream>
+#include <stdexcept>
 #include <utility>
 
+#include "Adventure/AdventureManager.h"
+#include "Cards/CardFactory.h"
+#include "Cards/Relic.h"
 #include "audio/include/AudioEngine.h"
 #include "ui/CocosGUI.h"
 
@@ -61,10 +65,46 @@ cocos2d::ui::Button* CreateActionButton(const std::string& title,
 }  // namespace
 
 RewardScene* RewardScene::CreateScene(GameSession* /*session*/) {
-  // 待成员二合入 CardFactory/Relic/UIHelper、成员四合入 GameSession 后，
-  // 在此处根据 AdventureManager::Step() 组装 RewardSceneData 转发至
-  // CreateWithData。
+  // 待成员四合入 GameSession 与成员二合入 UIHelper 后，在此处调用
+  // BuildDataFromAdventure(*session->Adventure()) 并转发至 CreateWithData。
   return nullptr;
+}
+
+RewardSceneData RewardScene::BuildDataFromAdventure(
+    const AdventureManager& adventure) {
+  RewardSceneData data;
+  data.mode = (adventure.Step() == AdventureStep::Camp)
+                  ? RewardSceneMode::CampRest
+                  : RewardSceneMode::CardReward;
+  data.hp = adventure.Hero().hp;
+  data.max_hp = adventure.MaxHp();
+  data.camp_heal_amount = 12;
+
+  for (CardId card_id : adventure.CurrentRewardOffers()) {
+    if (!card_factory::Exists(card_id)) {
+      continue;
+    }
+    const auto card = card_factory::Create(card_id);
+    if (!card) {
+      continue;
+    }
+    const auto& info = card->Info();
+    data.card_offers.push_back(
+        {info.id, info.name, info.cost, info.type, info.description});
+  }
+
+  for (RelicId relic_id : adventure.AvailableCampRelics()) {
+    try {
+      const auto relic = Relic::Create(relic_id);
+      if (relic) {
+        data.relic_offers.push_back(
+            {relic->Id(), relic->Name(), relic->Description()});
+      }
+    } catch (const std::invalid_argument&) {
+      // 忽略未注册的遗物编号，保证界面渲染安全降级。
+    }
+  }
+  return data;
 }
 
 RewardScene* RewardScene::CreateWithData(const RewardSceneData& data,

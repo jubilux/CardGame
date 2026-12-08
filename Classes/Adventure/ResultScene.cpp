@@ -3,6 +3,7 @@
 #include <sstream>
 #include <utility>
 
+#include "Adventure/AdventureManager.h"
 #include "audio/include/AudioEngine.h"
 #include "ui/CocosGUI.h"
 
@@ -46,9 +47,32 @@ cocos2d::ui::Button* CreateResultButton(const std::string& title,
 }  // namespace
 
 ResultScene* ResultScene::CreateScene(GameSession* /*session*/) {
-  // 待成员四合入 GameSession 后，在此处读取最终快照/种子/冒险节点并转发至
-  // CreateWithData。
+  // 待成员四合入 GameSession 后，根据 session->IsCoop() 调用
+  // BuildDataFromCoopSnapshot 或 BuildDataFromAdventure 并转发至 CreateWithData。
   return nullptr;
+}
+
+ResultSceneData ResultScene::BuildDataFromAdventure(
+    const AdventureManager& adventure) {
+  ResultSceneData data;
+  data.victory = (adventure.Step() == AdventureStep::Won);
+  data.is_coop = false;
+  data.remaining_hp = adventure.Hero().hp;
+  data.max_hp = adventure.MaxHp();
+  data.final_deck_size = adventure.Hero().deck.size();
+  data.seed = adventure.Seed();
+  data.final_node_title = adventure.Route().CurrentNode().title;
+  return data;
+}
+
+ResultSceneData ResultScene::BuildDataFromCoopSnapshot(
+    const BattleSnapshot& snapshot) {
+  ResultSceneData data;
+  data.victory = (snapshot.phase == BattlePhase::Victory);
+  data.is_coop = true;
+  data.final_round = snapshot.round;
+  data.seed = snapshot.seed;
+  return data;
 }
 
 ResultScene* ResultScene::CreateWithData(const ResultSceneData& data,
