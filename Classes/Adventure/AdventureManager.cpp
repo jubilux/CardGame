@@ -5,34 +5,20 @@
 #include <utility>
 
 #include "Adventure/RewardManager.h"
-
-namespace {
-
-// 角色开局配置解析（与设计文档第 1.1 节严格一致；未知角色抛出异常）。
-PlayerSetup BuildDefaultHero(int character_id, int& out_max_hp) {
-  PlayerSetup hero;
-  hero.character_id = character_id;
-  hero.relics = {1, 2};
-  if (character_id == 1) {
-    out_max_hp = 48;
-    hero.hp = 48;
-    hero.deck = {1, 1, 1, 2, 3, 3, 3, 4, 9, 8};
-    return hero;
-  }
-  if (character_id == 2) {
-    out_max_hp = 40;
-    hero.hp = 40;
-    hero.deck = {1, 1, 3, 3, 5, 5, 5, 6, 7, 8};
-    return hero;
-  }
-  throw std::invalid_argument("Unknown character id");
-}
-
-}  // namespace
+#include "Cards/Character.h"
 
 AdventureManager::AdventureManager(int character_id, unsigned seed)
     : seed_(seed) {
-  hero_ = BuildDefaultHero(character_id, max_hp_);
+  // 通过成员二的角色工厂动态获取角色最大生命与初始牌组（遵循开闭原则 OCP）。
+  const auto role = Character::Create(character_id);
+  if (!role) {
+    throw std::invalid_argument("Unknown character id");
+  }
+  max_hp_ = role->MaxHp();
+  hero_.character_id = role->Id();
+  hero_.hp = max_hp_;
+  hero_.deck = role->StarterDeck();
+  hero_.relics = {1, 2};
 }
 
 AdventureManager::AdventureManager(PlayerSetup initial_hero, int max_hp,
