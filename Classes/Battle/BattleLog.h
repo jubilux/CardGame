@@ -13,4 +13,6 @@ public:
     void Add(std::string event);
     const std::vector<std::string>& View() const;
     void Clear();
+private:
+    std::vector<std::string> events_;
 };
