@@ -12,6 +12,8 @@ public:
     void Add(CardSnapshot card);
     std::vector<CardSnapshot> TakeAll();
     int Size() const;
+private:
+    std::vector<CardSnapshot> cards_;
 };
 
 class Deck
@@ -21,6 +23,8 @@ public:
     // 抽牌堆为空时内部把 DiscardPile 洗回；两堆皆空返回 false
     bool Draw(DiscardPile& discard, std::mt19937& rng, CardSnapshot& out);
     int Size() const;
+private:
+    std::vector<CardSnapshot> cards_;
 };
 
 class Hand
@@ -30,4 +34,6 @@ public:
     void Erase(CardInstanceId id);
     void Add(CardSnapshot card);
     const std::vector<CardSnapshot>& View() const;
+private:
+    std::vector<CardSnapshot> cards_;
 };
