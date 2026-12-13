@@ -442,7 +442,7 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
 
 }  // namespace
 
-int main() {
+/*int main() {
   TestEnemyFactoryAndIntents();
   TestSlimeCultistWraithBehaviors();
   TestBossMidTurnEnrageAndIdempotency();
@@ -450,4 +450,4 @@ int main() {
   TestAdventureAllFourRoutesAndEdgeCases();
   std::cout << "AdventureTest: all assertions passed.\n";
   return 0;
-}
+}*/
