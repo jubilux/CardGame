@@ -1,21 +1,55 @@
 #pragma once
 
-#include <functional>
-
 #include "cocos2d.h"
-
+#include "ui/UIButton.h"
 #include "Common/BattleSnapshot.h"
 #include "Common/GameTypes.h"
 
-// 阶段 0 空壳：顶部 HUD（回合数 / 当前行动方 / P1·P2 状态 / 菜单·重开）
-// 实现见阶段 2 的 BattleHUDLayer.cpp
+#include <array>
+#include <functional>
 
 class BattleHUDLayer : public cocos2d::Layer
 {
 public:
-    void Refresh(const BattleSnapshot& snapshot, PlayerId local_player_id);
+    CREATE_FUNC(BattleHUDLayer);
 
-    void SetCallbacks(std::function<void()> on_end_turn,
+    bool init() override;
+
+    void Refresh(
+        const BattleSnapshot& snapshot,
+        PlayerId local_player_id);
+
+    void SetCallbacks(
+        std::function<void()> on_end_turn,
         std::function<void()> on_menu,
         std::function<void()> on_restart);
+
+private:
+    void CreateBackground();
+
+    void CreateLabels();
+
+    void CreateButtons();
+
+    cocos2d::Label* round_label_ = nullptr;
+
+    cocos2d::Label* turn_label_ = nullptr;
+
+    std::array<cocos2d::Label*, 2> player_labels_{};
+
+    cocos2d::Label* draw_label_ = nullptr;
+
+    cocos2d::Label* discard_label_ = nullptr;
+
+    cocos2d::ui::Button* end_turn_button_ = nullptr;
+
+    cocos2d::ui::Button* menu_button_ = nullptr;
+
+    cocos2d::ui::Button* restart_button_ = nullptr;
+
+    std::function<void()> on_end_turn_;
+
+    std::function<void()> on_menu_;
+
+    std::function<void()> on_restart_;
 };
