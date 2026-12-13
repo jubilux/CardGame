@@ -5,29 +5,32 @@
 #include <string>
 #include <utility>
 
-#include "audio/include/AudioEngine.h"
+#include "UI/UIHelper.h"
 
 namespace {
 
+// 垂直尺寸与 IntentView 偏移配合 BattleScene (enemy_y = 435, title_y = 599)：
+// 卡片顶边位于 539，意图条中心位于 561（顶边 583），狂暴脉冲时亦不遮挡顶部标题。
 constexpr float kCardWidth = 224.0f;
-constexpr float kCardHeight = 252.0f;
+constexpr float kCardHeight = 208.0f;
 constexpr float kIntentWidth = 212.0f;
-constexpr float kIntentHeight = 52.0f;
+constexpr float kIntentHeight = 44.0f;
 constexpr int kTargetPulseTag = 301;
 constexpr int kEnragePulseTag = 302;
+constexpr const char* kClickSfxPath = "ui/button/click.ogg";
 
 const char* EnemyDisplayName(int kind) {
   switch (kind) {
     case 1:
-      return "Slime";
+      return "凝胶史莱姆";
     case 2:
-      return "Cultist";
+      return "灰袍祭司";
     case 3:
-      return "Harbor Wraith";
+      return "雾港幽影";
     case 4:
-      return "Bell Warden";
+      return "断钟守卫";
     default:
-      return "Unknown Enemy";
+      return "未知敌人";
   }
 }
 
@@ -66,22 +69,22 @@ std::string FormatIntentPrimary(const IntentSnapshot& intent) {
   std::ostringstream out;
   switch (intent.type) {
     case IntentType::Attack:
-      out << "Attack " << intent.value;
+      out << "攻击 " << intent.value;
       break;
     case IntentType::Defend:
-      out << "Defend +" << intent.value;
+      out << "护盾 +" << intent.value;
       break;
     case IntentType::PoisonAttack:
-      out << "Attack " << intent.value << " + Poison " << intent.secondary_value;
+      out << "攻击 " << intent.value << " + 施毒 " << intent.secondary_value;
       break;
     case IntentType::AoeAttack:
-      out << "AOE " << intent.value;
+      out << "群体攻击 " << intent.value;
       if (intent.secondary_value > 0) {
-        out << " + Block " << intent.secondary_value;
+        out << " + 盾 " << intent.secondary_value;
       }
       break;
     case IntentType::BuffAttack:
-      out << "ENRAGED " << intent.value;
+      out << "狂暴重击 " << intent.value;
       break;
   }
   return out.str();
@@ -89,22 +92,15 @@ std::string FormatIntentPrimary(const IntentSnapshot& intent) {
 
 std::string FormatIntentTarget(const IntentSnapshot& intent) {
   if (intent.type == IntentType::Defend) {
-    return "Target: Self";
+    return "目标：自身";
   }
   if (intent.type == IntentType::AoeAttack) {
-    return "Target: All Players";
+    return "目标：全体玩家";
   }
   if (intent.target_player_id > 0) {
-    return "Target: P" + std::to_string(intent.target_player_id);
+    return "瞄准：玩家 P" + std::to_string(intent.target_player_id);
   }
-  return intent.description.empty() ? "Locked Intent" : intent.description;
-}
-
-void PlayOptionalClickSfx() {
-  static const char* kClickSfx = "res/audio/click.wav";
-  if (cocos2d::FileUtils::getInstance()->isFileExist(kClickSfx)) {
-    cocos2d::AudioEngine::play2d(kClickSfx, false, 0.55f);
-  }
+  return intent.description.empty() ? "意图已锁定" : intent.description;
 }
 
 }  // namespace
@@ -129,16 +125,15 @@ bool IntentView::init() {
   badge_draw_ = cocos2d::DrawNode::create();
   addChild(badge_draw_, 0);
 
-  intent_label_ = cocos2d::Label::createWithSystemFont("", "Microsoft YaHei", 16);
+  intent_label_ = ui_helper::CreateLabel("", 15.0f, cocos2d::Color4B::WHITE);
   intent_label_->setPosition(cocos2d::Vec2(kIntentWidth * 0.5f + 10.0f,
-                                           kIntentHeight * 0.66f));
-  intent_label_->setTextColor(cocos2d::Color4B::WHITE);
+                                           kIntentHeight * 0.68f));
   addChild(intent_label_, 2);
 
-  target_label_ = cocos2d::Label::createWithSystemFont("", "Microsoft YaHei", 12);
+  target_label_ = ui_helper::CreateLabel(
+      "", 11.5f, cocos2d::Color4B(241, 245, 249, 235));
   target_label_->setPosition(cocos2d::Vec2(kIntentWidth * 0.5f + 10.0f,
-                                           kIntentHeight * 0.28f));
-  target_label_->setTextColor(cocos2d::Color4B(241, 245, 249, 235));
+                                           kIntentHeight * 0.27f));
   addChild(target_label_, 2);
   return true;
 }
@@ -168,14 +163,14 @@ void IntentView::Refresh(const IntentSnapshot& intent, bool enraged) {
       const auto size = icon_sprite_->getContentSize();
       const float max_side = std::max(size.width, size.height);
       if (max_side > 0.0f) {
-        icon_sprite_->setScale(26.0f / max_side);
+        icon_sprite_->setScale(24.0f / max_side);
       }
-      icon_sprite_->setPosition(cocos2d::Vec2(22.0f, kIntentHeight * 0.5f));
+      icon_sprite_->setPosition(cocos2d::Vec2(20.0f, kIntentHeight * 0.5f));
       addChild(icon_sprite_, 2);
     }
   } else {
-    badge_draw_->drawSolidCircle(cocos2d::Vec2(22.0f, kIntentHeight * 0.5f),
-                                 11.0f, 0.0f, 20, border);
+    badge_draw_->drawSolidCircle(cocos2d::Vec2(20.0f, kIntentHeight * 0.5f),
+                                 9.5f, 0.0f, 20, border);
   }
 
   intent_label_->setString(FormatIntentPrimary(intent));
@@ -185,7 +180,7 @@ void IntentView::Refresh(const IntentSnapshot& intent, bool enraged) {
   setScale(1.0f);
   if (enraged || intent.type == IntentType::BuffAttack) {
     auto* pulse = cocos2d::RepeatForever::create(cocos2d::Sequence::create(
-        cocos2d::ScaleTo::create(0.45f, 1.06f),
+        cocos2d::ScaleTo::create(0.45f, 1.055f),
         cocos2d::ScaleTo::create(0.45f, 1.0f), nullptr));
     pulse->setTag(kEnragePulseTag);
     runAction(pulse);
@@ -219,46 +214,41 @@ bool EnemyView::InitWithSnapshot(const EnemySnapshot& enemy, bool targetable,
   addChild(card_draw_, 0);
 
   art_container_ = cocos2d::Node::create();
-  art_container_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 145.0f));
+  art_container_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 122.0f));
   addChild(art_container_, 1);
 
   hp_draw_ = cocos2d::DrawNode::create();
   addChild(hp_draw_, 1);
 
-  name_label_ = cocos2d::Label::createWithSystemFont("", "Microsoft YaHei", 18);
-  name_label_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, kCardHeight - 24.0f));
-  name_label_->setTextColor(cocos2d::Color4B::WHITE);
+  name_label_ = ui_helper::CreateLabel("", 16.5f, cocos2d::Color4B::WHITE);
+  name_label_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, kCardHeight - 18.0f));
   addChild(name_label_, 2);
 
-  enrage_label_ =
-      cocos2d::Label::createWithSystemFont("ENRAGED", "Microsoft YaHei", 13);
+  enrage_label_ = ui_helper::CreateLabel(
+      "狂暴状态", 12.0f, cocos2d::Color4B(253, 224, 71, 255));
   enrage_label_->setPosition(
-      cocos2d::Vec2(kCardWidth * 0.5f, kCardHeight - 46.0f));
-  enrage_label_->setTextColor(cocos2d::Color4B(253, 224, 71, 255));
+      cocos2d::Vec2(kCardWidth * 0.5f, kCardHeight - 38.0f));
   enrage_label_->setVisible(false);
   addChild(enrage_label_, 2);
 
-  hp_label_ = cocos2d::Label::createWithSystemFont("", "Microsoft YaHei", 14);
-  hp_label_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 70.0f));
-  hp_label_->setTextColor(cocos2d::Color4B::WHITE);
+  hp_label_ = ui_helper::CreateLabel("", 13.5f, cocos2d::Color4B::WHITE);
+  hp_label_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 65.0f));
   addChild(hp_label_, 2);
 
-  status_label_ =
-      cocos2d::Label::createWithSystemFont("", "Microsoft YaHei", 14);
-  status_label_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 40.0f));
-  status_label_->setTextColor(cocos2d::Color4B(203, 213, 225, 255));
+  status_label_ = ui_helper::CreateLabel(
+      "", 13.0f, cocos2d::Color4B(203, 213, 225, 255));
+  status_label_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 36.0f));
   addChild(status_label_, 2);
 
-  target_hint_label_ = cocos2d::Label::createWithSystemFont(
-      "Click to Target", "Microsoft YaHei", 13);
-  target_hint_label_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 16.0f));
-  target_hint_label_->setTextColor(cocos2d::Color4B(74, 222, 128, 255));
+  target_hint_label_ = ui_helper::CreateLabel(
+      "点击选中目标", 12.0f, cocos2d::Color4B(74, 222, 128, 255));
+  target_hint_label_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 14.0f));
   target_hint_label_->setVisible(false);
   addChild(target_hint_label_, 2);
 
   intent_view_ = IntentView::Create();
   intent_view_->setPosition(
-      cocos2d::Vec2(kCardWidth * 0.5f, kCardHeight + 36.0f));
+      cocos2d::Vec2(kCardWidth * 0.5f, kCardHeight + 22.0f));
   addChild(intent_view_, 3);
 
   hit_button_ = cocos2d::ui::Button::create();
@@ -266,7 +256,7 @@ bool EnemyView::InitWithSnapshot(const EnemySnapshot& enemy, bool targetable,
   hit_button_->setContentSize(cocos2d::Size(kCardWidth, kCardHeight));
   hit_button_->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, kCardHeight * 0.5f));
   hit_button_->addClickEventListener([this](cocos2d::Ref* /*sender*/) {
-    PlayOptionalClickSfx();
+    ui_helper::PlaySfx(kClickSfxPath);
     if (on_target_click_) {
       on_target_click_(enemy_id_);
     }
@@ -318,7 +308,7 @@ void EnemyView::RebuildVisuals(const EnemySnapshot& enemy, bool targetable) {
       const auto size = sprite->getContentSize();
       const float max_side = std::max(size.width, size.height);
       if (max_side > 0.0f) {
-        sprite->setScale(82.0f / max_side);
+        sprite->setScale(66.0f / max_side);
       }
       sprite->setOpacity(alive ? 255 : 90);
       art_container_->addChild(sprite);
@@ -329,8 +319,8 @@ void EnemyView::RebuildVisuals(const EnemySnapshot& enemy, bool targetable) {
     if (!alive) {
       accent.a = 0.35f;
     }
-    emblem->drawSolidCircle(cocos2d::Vec2::ZERO, 34.0f, 0.0f, 28, accent);
-    emblem->drawCircle(cocos2d::Vec2::ZERO, 38.0f, 0.0f, 28, false, border);
+    emblem->drawSolidCircle(cocos2d::Vec2::ZERO, 26.0f, 0.0f, 28, accent);
+    emblem->drawCircle(cocos2d::Vec2::ZERO, 30.0f, 0.0f, 28, false, border);
     art_container_->addChild(emblem);
   }
 
@@ -339,10 +329,10 @@ void EnemyView::RebuildVisuals(const EnemySnapshot& enemy, bool targetable) {
   enrage_label_->setVisible(alive && enemy.enraged);
 
   // 血条绘制
-  constexpr float kBarLeft = 22.0f;
-  constexpr float kBarRight = kCardWidth - 22.0f;
-  constexpr float kBarBottom = 60.0f;
-  constexpr float kBarTop = 80.0f;
+  constexpr float kBarLeft = 20.0f;
+  constexpr float kBarRight = kCardWidth - 20.0f;
+  constexpr float kBarBottom = 56.0f;
+  constexpr float kBarTop = 74.0f;
   hp_draw_->drawSolidRect(cocos2d::Vec2(kBarLeft, kBarBottom),
                           cocos2d::Vec2(kBarRight, kBarTop),
                           cocos2d::Color4F(0.20f, 0.24f, 0.32f, 1.0f));
@@ -364,10 +354,10 @@ void EnemyView::RebuildVisuals(const EnemySnapshot& enemy, bool targetable) {
 
   std::ostringstream hp_text;
   hp_text << "HP " << enemy.hp << " / " << enemy.max_hp;
-  hp_label_->setString(alive ? hp_text.str() : "DEFEATED");
+  hp_label_->setString(alive ? hp_text.str() : "已击败");
 
   std::ostringstream status_text;
-  status_text << "Block: " << enemy.block << "   |   Poison: " << enemy.poison;
+  status_text << "护盾：" << enemy.block << "   |   中毒：" << enemy.poison;
   status_label_->setString(status_text.str());
 
   target_hint_label_->setVisible(can_target);
