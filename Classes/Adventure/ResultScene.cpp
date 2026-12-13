@@ -4,50 +4,16 @@
 #include <utility>
 
 #include "Adventure/AdventureManager.h"
-#include "audio/include/AudioEngine.h"
-#include "ui/CocosGUI.h"
+#include "UI/UIHelper.h"
 
 namespace {
 
-void PlayOptionalSfx(const char* path) {
-  if (cocos2d::FileUtils::getInstance()->isFileExist(path)) {
-    cocos2d::AudioEngine::play2d(path, false, 0.6f);
-  }
-}
-
-cocos2d::ui::Button* CreateResultButton(const std::string& title,
-                                        const cocos2d::Size& size,
-                                        const cocos2d::Color4F& fill,
-                                        std::function<void()> on_click) {
-  auto* button = cocos2d::ui::Button::create();
-  button->ignoreContentAdaptWithSize(false);
-  button->setContentSize(size);
-  button->setTitleText(title);
-  button->setTitleFontName("Microsoft YaHei");
-  button->setTitleFontSize(18.0f);
-  button->setTitleColor(cocos2d::Color3B::WHITE);
-
-  auto* bg = cocos2d::DrawNode::create();
-  bg->drawSolidRect(cocos2d::Vec2::ZERO,
-                    cocos2d::Vec2(size.width, size.height), fill);
-  bg->drawRect(cocos2d::Vec2::ZERO, cocos2d::Vec2(size.width, size.height),
-               cocos2d::Color4F(0.90f, 0.94f, 1.0f, 0.75f));
-  button->addChild(bg, -1);
-
-  button->addClickEventListener(
-      [cb = std::move(on_click)](cocos2d::Ref* /*sender*/) {
-        PlayOptionalSfx("res/audio/click.wav");
-        if (cb) {
-          cb();
-        }
-      });
-  return button;
-}
+constexpr const char* kVictorySfxPath = "ui/confirm/accept.ogg";
 
 }  // namespace
 
 ResultScene* ResultScene::CreateScene(GameSession* /*session*/) {
-  // 待成员四合入 GameSession 后，根据 session->IsCoop() 调用
+  // 待成员四合入 Classes/GameSession.h 后，根据 session->IsCoop() 调用
   // BuildDataFromCoopSnapshot 或 BuildDataFromAdventure 并转发至 CreateWithData。
   return nullptr;
 }
@@ -126,59 +92,57 @@ bool ResultScene::InitWithData(const ResultSceneData& data,
   draw->drawRect(panel_origin, panel_top_right, accent);
   addChild(draw, 0);
 
-  auto* banner = cocos2d::Label::createWithSystemFont(
-      data_.victory ? "VICTORY" : "DEFEAT", "Microsoft YaHei", 34);
+  auto* banner = ui_helper::CreateLabel(
+      data_.victory ? "冒险胜利" : "战斗失败", 34.0f, cocos2d::Color4B::WHITE);
   banner->setPosition(cocos2d::Vec2(center_x, panel_top_right.y - 37.0f));
-  banner->setTextColor(cocos2d::Color4B::WHITE);
   addChild(banner, 2);
 
   std::ostringstream summary;
   if (data_.is_coop) {
-    summary << "Mode: LAN Cooperative Battle\n"
-            << "Final Round: " << data_.final_round << "\n";
+    summary << "模式：双人局域网合作战斗\n"
+            << "结束回合：第 " << data_.final_round << " 回合\n";
   } else {
-    summary << "Mode: Solo Adventure (Chapter 1: Fog Harbor)\n"
-            << "Final Node: "
-            << (data_.final_node_title.empty() ? "Fog Harbor"
+    summary << "模式：单机冒险（第 1 章《雾港》）\n"
+            << "最终到达："
+            << (data_.final_node_title.empty() ? "雾港码头"
                                                : data_.final_node_title)
             << "\n"
-            << "Remaining HP: " << data_.remaining_hp << " / " << data_.max_hp
-            << "   |   Permanent Deck: " << data_.final_deck_size << " Cards\n";
+            << "剩余生命：" << data_.remaining_hp << " / " << data_.max_hp
+            << "   |   最终牌组：" << data_.final_deck_size << " 张\n";
   }
-  summary << "Replay Seed: #" << data_.seed;
+  summary << "本局复盘种子：#" << data_.seed;
 
-  auto* summary_label = cocos2d::Label::createWithSystemFont(
-      summary.str(), "Microsoft YaHei", 19,
-      cocos2d::Size(kPanelWidth - 64.0f, 180.0f),
-      cocos2d::TextHAlignment::CENTER, cocos2d::TextVAlignment::CENTER);
+  auto* summary_label = ui_helper::CreateLabel(
+      summary.str(), 19.0f, cocos2d::Color4B(226, 232, 240, 255));
+  summary_label->setDimensions(kPanelWidth - 64.0f, 180.0f);
   summary_label->setPosition(cocos2d::Vec2(center_x, center_y + 18.0f));
-  summary_label->setTextColor(cocos2d::Color4B(226, 232, 240, 255));
   addChild(summary_label, 2);
 
-  auto* restart_btn = CreateResultButton(
-      "Play Again", cocos2d::Size(200.0f, 48.0f),
-      cocos2d::Color4F(0.16f, 0.44f, 0.78f, 0.96f), callbacks_.on_restart);
+  auto* restart_btn = ui_helper::CreateButton(
+      "再来一局", cocos2d::Size(200.0f, 48.0f), [this]() {
+        if (callbacks_.on_restart) {
+          callbacks_.on_restart();
+        }
+      });
   restart_btn->setPosition(
       cocos2d::Vec2(center_x - 124.0f, panel_origin.y + 54.0f));
   addChild(restart_btn, 2);
 
-  auto* menu_btn = CreateResultButton(
-      "Main Menu", cocos2d::Size(200.0f, 48.0f),
-      cocos2d::Color4F(0.32f, 0.36f, 0.46f, 0.96f), callbacks_.on_return_menu);
+  auto* menu_btn = ui_helper::CreateButton(
+      "返回主菜单", cocos2d::Size(200.0f, 48.0f), [this]() {
+        if (callbacks_.on_return_menu) {
+          callbacks_.on_return_menu();
+        }
+      });
   menu_btn->setPosition(
       cocos2d::Vec2(center_x + 124.0f, panel_origin.y + 54.0f));
   addChild(menu_btn, 2);
 
-  // 胜利时播放音效与烟花粒子反馈
+  // 胜利时统一调用全队公共音效与胜利粒子特效
   if (data_.victory) {
-    PlayOptionalSfx("res/audio/victory.wav");
-    if (auto* sparks = cocos2d::ParticleFireworks::create()) {
-      sparks->setPosition(
-          cocos2d::Vec2(center_x, origin.y + visible_size.height * 0.68f));
-      sparks->setDuration(0.45f);
-      sparks->setAutoRemoveOnFinish(true);
-      addChild(sparks, 4);
-    }
+    ui_helper::PlaySfx(kVictorySfxPath);
+    ui_helper::SpawnVictoryParticles(
+        this, cocos2d::Vec2(center_x, origin.y + visible_size.height * 0.68f));
   }
   return true;
 }

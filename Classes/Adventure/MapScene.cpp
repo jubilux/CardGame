@@ -4,11 +4,12 @@
 #include <cstddef>
 #include <sstream>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "Adventure/AdventureManager.h"
 #include "Cards/Character.h"
-#include "audio/include/AudioEngine.h"
+#include "UI/UIHelper.h"
 #include "ui/CocosGUI.h"
 
 namespace {
@@ -17,19 +18,20 @@ constexpr float kHeaderHeight = 76.0f;
 constexpr float kNodeCardWidth = 152.0f;
 constexpr float kNodeCardHeight = 76.0f;
 constexpr int kOpenPulseTag = 401;
+constexpr const char* kNodeClickSfxPath = "ui/button/click.ogg";
 
 const char* NodeTypeTag(NodeType type) {
   switch (type) {
     case NodeType::Start:
-      return "[START]";
+      return "[起点]";
     case NodeType::Battle:
-      return "[BATTLE]";
+      return "[战斗]";
     case NodeType::Camp:
-      return "[CAMP]";
+      return "[营地]";
     case NodeType::Boss:
-      return "[BOSS]";
+      return "[首领]";
   }
-  return "[NODE]";
+  return "[节点]";
 }
 
 cocos2d::Color4F NodeAccentByType(NodeType type) {
@@ -46,46 +48,10 @@ cocos2d::Color4F NodeAccentByType(NodeType type) {
   return cocos2d::Color4F(0.45f, 0.50f, 0.58f, 1.0f);
 }
 
-void PlayOptionalClickSfx() {
-  static const char* kClickSfx = "res/audio/click.wav";
-  if (cocos2d::FileUtils::getInstance()->isFileExist(kClickSfx)) {
-    cocos2d::AudioEngine::play2d(kClickSfx, false, 0.55f);
-  }
-}
-
-cocos2d::ui::Button* CreateHeaderButton(const std::string& title,
-                                        const cocos2d::Size& size,
-                                        const cocos2d::Color4F& fill,
-                                        std::function<void()> on_click) {
-  auto* button = cocos2d::ui::Button::create();
-  button->ignoreContentAdaptWithSize(false);
-  button->setContentSize(size);
-  button->setTitleText(title);
-  button->setTitleFontName("Microsoft YaHei");
-  button->setTitleFontSize(16.0f);
-  button->setTitleColor(cocos2d::Color3B::WHITE);
-
-  auto* bg = cocos2d::DrawNode::create();
-  bg->drawSolidRect(cocos2d::Vec2::ZERO,
-                    cocos2d::Vec2(size.width, size.height), fill);
-  bg->drawRect(cocos2d::Vec2::ZERO, cocos2d::Vec2(size.width, size.height),
-               cocos2d::Color4F(0.85f, 0.90f, 0.98f, 0.65f));
-  button->addChild(bg, -1);
-
-  button->addClickEventListener(
-      [cb = std::move(on_click)](cocos2d::Ref* /*sender*/) {
-        PlayOptionalClickSfx();
-        if (cb) {
-          cb();
-        }
-      });
-  return button;
-}
-
 }  // namespace
 
 MapScene* MapScene::CreateScene(GameSession* /*session*/) {
-  // 待成员四合入 GameSession 与成员二合入 UIHelper 后，在此处调用
+  // 待成员四合入 Classes/GameSession.h 后，在此处调用
   // BuildDataFromAdventure(*session->Adventure()) 并转发至 CreateWithData。
   return nullptr;
 }
@@ -105,7 +71,7 @@ MapSceneData MapScene::BuildDataFromAdventure(
       data.hero_name = role->Name();
     }
   } catch (const std::invalid_argument&) {
-    data.hero_name = "Adventurer";
+    data.hero_name = "冒险者";
   }
   return data;
 }
@@ -161,43 +127,56 @@ void MapScene::BuildHeaderBar(const cocos2d::Size& visible_size,
                      cocos2d::Color4F(0.24f, 0.36f, 0.56f, 0.9f));
   addChild(bar_draw, 1);
 
-  std::string current_title = "Fog Harbor";
+  std::string current_title = "雾港码头";
   if (data_.route != nullptr) {
     current_title = data_.route->CurrentNode().title;
   }
-  auto* title_label = cocos2d::Label::createWithSystemFont(
-      "Chapter 1: Fog Harbor  |  Location: " + current_title,
-      "Microsoft YaHei", 21);
+  auto* title_label = ui_helper::CreateLabel(
+      "第 1 章《雾港》  |  当前位置：" + current_title, 20.0f,
+      cocos2d::Color4B::WHITE);
   title_label->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
-  title_label->setPosition(cocos2d::Vec2(origin.x + 24.0f, bar_top - 26.0f));
-  title_label->setTextColor(cocos2d::Color4B::WHITE);
+  title_label->setPosition(cocos2d::Vec2(origin.x + 24.0f, bar_top - 25.0f));
   addChild(title_label, 2);
 
   std::ostringstream stats;
-  stats << (data_.hero_name.empty() ? "Adventurer" : data_.hero_name)
-        << "   |   HP " << data_.hp << "/" << data_.max_hp << "   |   Deck "
-        << data_.deck_size << "   |   Relics " << data_.relic_count
-        << "   |   Seed #" << data_.seed;
-  auto* stats_label =
-      cocos2d::Label::createWithSystemFont(stats.str(), "Microsoft YaHei", 15);
+  stats << (data_.hero_name.empty() ? "冒险者" : data_.hero_name)
+        << "   |   生命 " << data_.hp << "/" << data_.max_hp
+        << "   |   牌组 " << data_.deck_size << " 张"
+        << "   |   遗物 " << data_.relic_count << " 件"
+        << "   |   复盘种子 #" << data_.seed;
+  auto* stats_label = ui_helper::CreateLabel(
+      stats.str(), 14.5f, cocos2d::Color4B(186, 230, 253, 255));
   stats_label->setAnchorPoint(cocos2d::Vec2(0.0f, 0.5f));
   stats_label->setPosition(cocos2d::Vec2(origin.x + 24.0f, bar_bottom + 20.0f));
-  stats_label->setTextColor(cocos2d::Color4B(186, 230, 253, 255));
   addChild(stats_label, 2);
 
-  auto* restart_btn = CreateHeaderButton(
-      "Restart", cocos2d::Size(112.0f, 38.0f),
-      cocos2d::Color4F(0.18f, 0.36f, 0.62f, 0.95f), callbacks_.on_restart);
+  auto* restart_btn = ui_helper::CreateButton(
+      "重新开始", cocos2d::Size(120.0f, 40.0f), [this]() {
+        ui_helper::ShowConfirmDialog(
+            this, "重新开始冒险",
+            "确定要放弃当前路线进度并重新开始本局冒险吗？", [this]() {
+              if (callbacks_.on_restart) {
+                callbacks_.on_restart();
+              }
+            });
+      });
   restart_btn->setPosition(
-      cocos2d::Vec2(origin.x + visible_size.width - 208.0f,
+      cocos2d::Vec2(origin.x + visible_size.width - 216.0f,
                     bar_bottom + kHeaderHeight * 0.5f));
   addChild(restart_btn, 2);
 
-  auto* menu_btn = CreateHeaderButton(
-      "Main Menu", cocos2d::Size(124.0f, 38.0f),
-      cocos2d::Color4F(0.45f, 0.22f, 0.26f, 0.95f), callbacks_.on_return_menu);
+  auto* menu_btn = ui_helper::CreateButton(
+      "返回菜单", cocos2d::Size(124.0f, 40.0f), [this]() {
+        ui_helper::ShowConfirmDialog(
+            this, "返回主菜单",
+            "确定要退出当前单机冒险并返回主菜单吗？", [this]() {
+              if (callbacks_.on_return_menu) {
+                callbacks_.on_return_menu();
+              }
+            });
+      });
   menu_btn->setPosition(
-      cocos2d::Vec2(origin.x + visible_size.width - 78.0f,
+      cocos2d::Vec2(origin.x + visible_size.width - 80.0f,
                     bar_bottom + kHeaderHeight * 0.5f));
   addChild(menu_btn, 2);
 }
@@ -205,8 +184,8 @@ void MapScene::BuildHeaderBar(const cocos2d::Size& visible_size,
 void MapScene::BuildMapBoard(const cocos2d::Size& visible_size,
                              const cocos2d::Vec2& origin) {
   if (data_.route == nullptr) {
-    auto* empty_label = cocos2d::Label::createWithSystemFont(
-        "Adventure route not initialized.", "Microsoft YaHei", 20);
+    auto* empty_label = ui_helper::CreateLabel(
+        "冒险路线尚未初始化", 20.0f, cocos2d::Color4B::WHITE);
     empty_label->setPosition(
         cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
                       origin.y + visible_size.height * 0.5f));
@@ -306,31 +285,29 @@ void MapScene::BuildMapBoard(const cocos2d::Size& visible_size,
     std::string header_text =
         std::to_string(node.id) + " " + NodeTypeTag(node.type);
     if (is_current) {
-      header_text += " *";
+      header_text += " ★";
     }
-    auto* tag_label = cocos2d::Label::createWithSystemFont(
-        header_text, "Microsoft YaHei", 12);
+    auto* tag_label =
+        ui_helper::CreateLabel(header_text, 12.0f, cocos2d::Color4B::WHITE);
     tag_label->setPosition(
         cocos2d::Vec2(kNodeCardWidth * 0.5f, kNodeCardHeight - 11.0f));
-    tag_label->setTextColor(cocos2d::Color4B::WHITE);
     holder->addChild(tag_label, 1);
 
-    auto* name_label = cocos2d::Label::createWithSystemFont(
-        node.title, "Microsoft YaHei", 15);
+    auto* name_label = ui_helper::CreateLabel(
+        node.title, 15.0f,
+        (is_open || is_current) ? cocos2d::Color4B::WHITE
+                                : cocos2d::Color4B(148, 163, 184, 255));
     name_label->setPosition(cocos2d::Vec2(kNodeCardWidth * 0.5f, 34.0f));
-    name_label->setTextColor(is_open || is_current
-                                 ? cocos2d::Color4B::WHITE
-                                 : cocos2d::Color4B(148, 163, 184, 255));
     holder->addChild(name_label, 1);
 
     const std::string sub =
-        is_current ? "Current Location" : (is_open ? "Click to Enter" : "");
+        is_current ? "当前位置" : (is_open ? "点击进入" : "");
     if (!sub.empty()) {
-      auto* sub_label =
-          cocos2d::Label::createWithSystemFont(sub, "Microsoft YaHei", 11);
+      auto* sub_label = ui_helper::CreateLabel(
+          sub, 11.0f,
+          is_current ? cocos2d::Color4B(253, 224, 71, 255)
+                     : cocos2d::Color4B(74, 222, 128, 255));
       sub_label->setPosition(cocos2d::Vec2(kNodeCardWidth * 0.5f, 13.0f));
-      sub_label->setTextColor(is_current ? cocos2d::Color4B(253, 224, 71, 255)
-                                         : cocos2d::Color4B(74, 222, 128, 255));
       holder->addChild(sub_label, 1);
     }
 
@@ -339,10 +316,11 @@ void MapScene::BuildMapBoard(const cocos2d::Size& visible_size,
     btn->setContentSize(cocos2d::Size(kNodeCardWidth, kNodeCardHeight));
     btn->setPosition(
         cocos2d::Vec2(kNodeCardWidth * 0.5f, kNodeCardHeight * 0.5f));
-    btn->setTouchEnabled(is_open);
-    btn->setEnabled(is_open);
+    btn->setTouchEnabled(true);
+    btn->setEnabled(true);
     holder->addChild(btn, 2);
 
+    const NodeId target_id = node.id;
     if (is_open) {
       auto* breathe = cocos2d::RepeatForever::create(cocos2d::Sequence::create(
           cocos2d::ScaleTo::create(0.65f, 1.065f),
@@ -350,12 +328,21 @@ void MapScene::BuildMapBoard(const cocos2d::Size& visible_size,
       breathe->setTag(kOpenPulseTag);
       holder->runAction(breathe);
 
-      const NodeId target_id = node.id;
       btn->addClickEventListener([this, target_id](cocos2d::Ref* /*sender*/) {
-        PlayOptionalClickSfx();
+        ui_helper::PlaySfx(kNodeClickSfxPath);
         if (callbacks_.on_enter_node) {
           callbacks_.on_enter_node(target_id);
         }
+      });
+    } else if (is_current) {
+      btn->addClickEventListener([this](cocos2d::Ref* /*sender*/) {
+        ui_helper::ShowToast(
+            this, "当前已位于该节点，请选择前方绿色高亮路线前进", false);
+      });
+    } else {
+      btn->addClickEventListener([this](cocos2d::Ref* /*sender*/) {
+        ui_helper::ShowToast(
+            this, "不可跳关：只能沿当前节点连线进入下一步", true);
       });
     }
   }
@@ -363,12 +350,11 @@ void MapScene::BuildMapBoard(const cocos2d::Size& visible_size,
 
 void MapScene::BuildLegendBar(const cocos2d::Size& visible_size,
                               const cocos2d::Vec2& origin) {
-  auto* legend = cocos2d::Label::createWithSystemFont(
-      "Yellow Border: Current Position   |   Green Pulsing: Reachable Next "
-      "Node   |   Gray: Locked   |   Camp: Heal +12 or Claim Relic",
-      "Microsoft YaHei", 14);
+  auto* legend = ui_helper::CreateLabel(
+      "金色边框：当前位置   |   绿色呼吸：下一可达节点   |   灰色：未解锁   "
+      "|   灯塔营地：回复 12 点生命或领取遗物",
+      14.0f, cocos2d::Color4B(148, 163, 184, 255));
   legend->setPosition(
       cocos2d::Vec2(origin.x + visible_size.width * 0.5f, origin.y + 30.0f));
-  legend->setTextColor(cocos2d::Color4B(148, 163, 184, 255));
   addChild(legend, 2);
 }
