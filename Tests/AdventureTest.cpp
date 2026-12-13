@@ -11,6 +11,8 @@
 #include "Adventure/Intent.h"
 #include "Adventure/MapManager.h"
 #include "Adventure/RewardManager.h"
+#include "Battle/BattleManager.h"
+#include "Cards/CardFactory.h"
 
 namespace {
 
@@ -440,14 +442,153 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
   assert(!defeat_run.EnterNode(3, setup));
 }
 
+// 真实三模块联调测试 A：AdventureManager × BattleManager × Cards/Character 单机跨战闭环
+void TestSoloCampaignRealBattleIntegration() {
+  AdventureManager run(1, 2026);
+  BattleSetup setup1;
+  assert(run.EnterNode(1, setup1));  // 盐井：凝胶史莱姆 (22 HP)
+
+  BattleManager battle;
+  assert(battle.StartBattle(setup1).IsOk());
+  for (int guard = 0; guard < 30 && !battle.IsFinished(); ++guard) {
+    bool played_any = true;
+    while (played_any && !battle.IsFinished()) {
+      played_any = false;
+      const auto snap = battle.GetSnapshot();
+      const auto& me = snap.players[0];
+      for (const auto& card_snap : me.hand) {
+        const auto card = card_factory::Create(card_snap.card_id);
+        const auto& info = card->Info();
+        if (me.energy < info.cost) {
+          continue;
+        }
+        EntityId target = 0;
+        if (info.target == TargetType::SingleEnemy) {
+          target = 101;
+        } else if (info.target == TargetType::Self ||
+                   info.target == TargetType::AllyOrSelf) {
+          target = 1;
+        }
+        if (battle.SubmitPlayCard({1, card_snap.instance_id, target, 0})
+                .IsOk()) {
+          played_any = true;
+          break;
+        }
+      }
+    }
+    if (!battle.IsFinished()) {
+      assert(battle.SubmitEndTurn(1).IsOk());
+    }
+  }
+
+  const auto final_snap = battle.GetSnapshot();
+  assert(final_snap.phase == BattlePhase::Victory);
+  assert(final_snap.players[0].hp > 0);
+
+  // 战后回传真实快照 → 继承剩余 HP → 选牌入永久牌组 → 进入第 2 场双敌真战
+  run.FinishBattle(final_snap);
+  assert(run.Step() == AdventureStep::Reward);
+  assert(run.Hero().hp == final_snap.players[0].hp);
+  const auto offers = run.CurrentRewardOffers();
+  assert(offers.size() == 3);
+  const CardId picked = offers[0];
+  assert(run.TakeRewardCard(picked));
+  assert(run.Hero().deck.size() == 11);
+  assert(run.Hero().deck.back() == picked);
+
+  BattleSetup setup2;
+  assert(run.EnterNode(3, setup2));  // 潮汐码头：史莱姆 + 灰袍祭司
+  assert(setup2.players[0].hp == final_snap.players[0].hp);
+  assert(setup2.players[0].deck.size() == 11);
+  assert(battle.StartBattle(setup2).IsOk());
+  const auto snap2 = battle.GetSnapshot();
+  assert(snap2.enemies.size() == 2);
+  assert(snap2.players[0].hp == final_snap.players[0].hp);
+  assert(snap2.players[0].hand.size() +
+             static_cast<std::size_t>(snap2.players[0].draw_count) ==
+         11);
+}
+
+// 真实三模块联调测试 B：真实战斗中 Boss 断钟守卫本回合跌破半血即时变招与执行
+void TestRealBattleBossMidTurnEnrage() {
+  BattleSetup setup;
+  setup.mode = GameMode::SinglePlayer;
+  setup.players.push_back({1, 48, {2, 2, 2, 2, 2}, {1, 2}});  // 全重击(12伤) + 护符/引火石
+  setup.enemy_kinds = {4};  // 断钟守卫 44 HP
+  setup.seed = 9;
+
+  BattleManager battle;
+  assert(battle.StartBattle(setup).IsOk());
+  auto snap = battle.GetSnapshot();
+  assert(snap.enemies[0].hp == 44);
+  assert(!snap.enemies[0].enraged);
+  assert(snap.enemies[0].intent.type == IntentType::Attack &&
+         snap.enemies[0].intent.value == 6);
+
+  // 第 1 张重击（2费，引火石返 1 费 → 剩 2 费；Boss 44 → 32 HP > 22，未狂暴）
+  assert(battle.SubmitPlayCard({1, snap.players[0].hand[0].instance_id, 101, 0})
+             .IsOk());
+  snap = battle.GetSnapshot();
+  assert(snap.enemies[0].hp == 32 && !snap.enemies[0].enraged);
+  assert(snap.enemies[0].intent.type == IntentType::Attack &&
+         snap.enemies[0].intent.value == 6);
+
+  // 第 2 张重击（2费 → 剩 0 费；Boss 32 → 20 HP <= 22，当回合立即刷新为狂暴重击 10！）
+  assert(battle.SubmitPlayCard({1, snap.players[0].hand[0].instance_id, 101, 0})
+             .IsOk());
+  snap = battle.GetSnapshot();
+  assert(snap.enemies[0].hp == 20 && snap.enemies[0].enraged);
+  assert(snap.enemies[0].intent.type == IntentType::BuffAttack &&
+         snap.enemies[0].intent.value == 10);
+
+  // 结束回合：Boss 实际打出刷新后的 10 点伤害（开场 4 盾抵扣后扣 6 HP → 42/48）
+  assert(battle.SubmitEndTurn(1).IsOk());
+  snap = battle.GetSnapshot();
+  assert(snap.round == 2);
+  assert(snap.players[0].hp == 42);
+}
+
+// 真实三模块联调测试 C：双人合作下敌人目标轮换与群体 AOE 实战验证
+void TestRealCoopMultiEnemyAndAoe() {
+  BattleSetup setup;
+  setup.mode = GameMode::Cooperative;
+  setup.players.push_back({1, 48, {3, 3, 3, 3, 3}, {1, 4}});  // P1 战士：开场4盾 + 回合末3盾
+  setup.players.push_back({2, 40, {5, 5, 5, 5, 5}, {1, 3}});  // P2 毒术师：开场4盾
+  setup.enemy_kinds = {1, 3};  // 史莱姆(5伤轮换) + 雾港幽影(奇数轮全体AOE 4)
+  setup.seed = 15;
+
+  BattleManager battle;
+  assert(battle.StartBattle(setup).IsOk());
+  auto snap = battle.GetSnapshot();
+  assert(snap.enemies[0].intent.target_player_id == 1);
+  assert(snap.enemies[1].intent.type == IntentType::AoeAttack &&
+         snap.enemies[1].intent.value == 4);
+
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.SubmitEndTurn(2).IsOk());
+
+  snap = battle.GetSnapshot();
+  assert(snap.round == 2);
+  // P1: 7 盾吃 5+4=9 伤 → 46 HP；P2: 4 盾吃 AOE 4 伤 → 40 HP
+  assert(snap.players[0].hp == 46);
+  assert(snap.players[1].hp == 40);
+  // 第 2 轮史莱姆切换瞄准 P2，雾港幽影切换为重击 7
+  assert(snap.enemies[0].intent.target_player_id == 2);
+  assert(snap.enemies[1].intent.type == IntentType::Attack &&
+         snap.enemies[1].intent.value == 7);
+}
+
 }  // namespace
 
-/*int main() {
+int main() {
   TestEnemyFactoryAndIntents();
   TestSlimeCultistWraithBehaviors();
   TestBossMidTurnEnrageAndIdempotency();
   TestMapAndRewards();
   TestAdventureAllFourRoutesAndEdgeCases();
-  std::cout << "AdventureTest: all assertions passed.\n";
+  TestSoloCampaignRealBattleIntegration();
+  TestRealBattleBossMidTurnEnrage();
+  TestRealCoopMultiEnemyAndAoe();
+  std::cout << "AdventureTest: all unit & 3-module integration assertions passed.\n";
   return 0;
-}*/
+}
