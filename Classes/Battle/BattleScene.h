@@ -36,7 +36,7 @@ private:
 
     void CreateBackground();
 
-    void CreateBattleAreas();
+    bool CreateBattleAreas();
 
     void CreateHUD();
 
@@ -58,7 +58,28 @@ private:
 
     void CancelSelection();
 
-    void SubmitCard(EntityId target_id);
+    bool SubmitCard(EntityId target_id);
+    void BindDrag();
+    bool BeginDrag(CardInstanceId id);
+    bool MoveDrag(CardInstanceId id, const cocos2d::Vec2& world);
+    bool DropCard(CardInstanceId id, const cocos2d::Vec2& world);
+    void ResetAim();
+    void CancelDrag();
+    void DrawArrow(cocos2d::Vec2 end, const cocos2d::Color4F& color);
+    void ResolvePending(const BattleSnapshot& next);
+    void onExit() override;
+
+    cocos2d::DrawNode* aim_ = nullptr;
+    std::vector<cocos2d::Rect> player_bounds_;
+    cocos2d::Vec2 arrow_start_;
+    TargetType drag_type_ = TargetType::NoTarget;
+    bool dragging_ = false;
+    bool have_anchor_ = false;
+    EntityId drag_target_ = 0;
+    CardInstanceId pending_ = 0;
+    float pending_time_ = 0;
+    bool refresh_due_ = false;
+    std::string notice_before_play_;
 
     bool IsMyTurn() const;
 

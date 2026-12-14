@@ -1,9 +1,7 @@
-/*#include "BattleScene.h"
+#include "BattleScene.h"
 
 #include "BattleHUDLayer.h"
 #include "BattleLogPanel.h"
-
-#include "GameSession.h"
 
 #include "Cards/CardFactory.h"
 #include "Cards/Character.h"
@@ -16,16 +14,26 @@
 
 #include <algorithm>
 #include <new>
+#include <utility>
 #include <string>
 
 USING_NS_CC;
 
-BattleScene* BattleScene::CreateScene(
-    GameSession* session)
+BattleScene* BattleScene::CreateScene()
+{
+    BattleSetup setup;
+    setup.players.resize(1);
+    setup.players.front().deck = { 1, 2, 3, 5, 10 };
+    setup.enemy_kinds = { 1, 4 };
+    setup.seed = 12345;
+    return CreateScene(setup);
+}
+
+BattleScene* BattleScene::CreateScene(const BattleSetup& setup)
 {
     auto scene = new (std::nothrow) BattleScene();
 
-    if (scene && scene->InitWithSession(session))
+    if (scene && scene->InitWithSetup(setup))
     {
         scene->autorelease();
 
@@ -37,21 +45,14 @@ BattleScene* BattleScene::CreateScene(
     return nullptr;
 }
 
-bool BattleScene::InitWithSession(
-    GameSession* session)
+bool BattleScene::InitWithSetup(const BattleSetup& setup)
 {
-    if (!session || !Scene::init())
-    {
-        return false;
-    }
-
-    session_ = session;
-
-    local_player_id_ = session_->LocalPlayerId();
+    if (!Scene::init() || !battle_.StartBattle(setup).IsOk()) return false;
+    setup_ = setup;
 
     CreateBackground();
 
-    CreateBattleAreas();
+    if (!CreateBattleAreas()) return false;
 
     CreateHUD();
 
@@ -61,6 +62,7 @@ bool BattleScene::InitWithSession(
 
     return true;
 }
+
 void BattleScene::CreateBackground()
 {
     auto background = LayerGradient::create(
@@ -113,7 +115,7 @@ void BattleScene::CreateBackground()
     addChild(enemy_title);
 }
 
-void BattleScene::CreateBattleAreas()
+bool BattleScene::CreateBattleAreas()
 {
     player_area_ = Node::create();
 
@@ -124,6 +126,7 @@ void BattleScene::CreateBattleAreas()
     addChild(enemy_area_, 1);
 
     hand_layer_ = HandLayer::create();
+    if (!hand_layer_) return false;
 
     hand_layer_->setContentSize(
         Size(920, 210));
@@ -133,7 +136,9 @@ void BattleScene::CreateBattleAreas()
 
     addChild(hand_layer_, 3);
 
-    relic_layer_ = RelicLayer::create();
+    relic_layer_ = new RelicLayer();
+    relic_layer_->autorelease();
+    if (!relic_layer_->init()) return false;
 
     relic_layer_->setContentSize(
         Size(390, 55));
@@ -165,6 +170,10 @@ void BattleScene::CreateBattleAreas()
     cancel_button_->setVisible(false);
 
     addChild(cancel_button_, 5);
+    aim_ = DrawNode::create();
+    addChild(aim_, 8);
+    BindDrag();
+    return true;
 }
 
 void BattleScene::CreateHUD()
@@ -193,16 +202,14 @@ void BattleScene::CreateHUD()
 
     addChild(log_panel_, 15);
 }
+
 void BattleScene::RefreshFromSnapshot()
 {
-    if (!session_)
-    {
-        return;
-    }
-
-    snapshot_ = session_->GetSnapshot();
-
-    local_player_id_ = session_->LocalPlayerId();
+    CancelDrag();
+    snapshot_ = battle_.GetSnapshot();
+    // 本地双人调试时，显示当前行动玩家的手牌。
+    if (snapshot_.active_player_id > 0)
+        local_player_id_ = snapshot_.active_player_id;
 
     if (!IsMyTurn() || !GetSelectedCard())
     {
@@ -278,12 +285,14 @@ void BattleScene::RefreshFromSnapshot()
     else
     {
         hint_label_->setString(
-            "请选择需要使用的卡牌");
+            "拖动手牌出牌，或点击单体牌选择目标");
     }
 }
+
 void BattleScene::RefreshPlayers()
 {
     player_area_->removeAllChildren();
+    player_bounds_.clear();
 
     const bool two_players =
         snapshot_.players.size() == 2;
@@ -304,6 +313,7 @@ void BattleScene::RefreshPlayers()
             selected_card_id_ != 0 &&
             IsValidTarget(player.id);
 
+        player_bounds_.emplace_back(x - 190, y - 56, 380, 112);
         auto panel = LayerColor::create(
             targetable
             ? Color4B(35, 95, 90, 230)
@@ -435,6 +445,7 @@ void BattleScene::RefreshPlayers()
         }
     }
 }
+
 void BattleScene::RefreshEnemies()
 {
     bool rebuild =
@@ -518,6 +529,7 @@ void BattleScene::RefreshEnemies()
             targetable);
     }
 }
+
 void BattleScene::RefreshHand()
 {
     const auto* player = GetLocalPlayer();
@@ -534,15 +546,17 @@ void BattleScene::RefreshHand()
     hand_layer_->Refresh(
         *player,
         selected_card_id_,
-        IsMyTurn(),
+        IsMyTurn() && !played_card_id_,
         [this](CardInstanceId instance_id)
         {
             OnCardClicked(instance_id);
         });
 }
+
 void BattleScene::OnCardClicked(
     CardInstanceId instance_id)
 {
+    if (dragging_ || played_card_id_) return;
     if (!IsMyTurn())
     {
         ui_helper::ShowToast(
@@ -600,12 +614,11 @@ void BattleScene::OnCardClicked(
     switch (info.target)
     {
         case TargetType::Self:
-            SubmitCard(local_player_id_);
-            break;
-
         case TargetType::NoTarget:
         case TargetType::AllEnemies:
-            SubmitCard(0);
+            selected_card_id_ = 0;
+            RefreshFromSnapshot();
+            hint_label_->setString("将这张牌拖到战场中央，松开使用");
             break;
 
         case TargetType::SingleEnemy:
@@ -618,7 +631,7 @@ void BattleScene::OnCardClicked(
 void BattleScene::OnTargetClicked(
     EntityId target_id)
 {
-    if (!IsMyTurn() ||
+    if (dragging_ || played_card_id_ || !IsMyTurn() ||
         selected_card_id_ == 0)
     {
         return;
@@ -637,25 +650,21 @@ void BattleScene::OnTargetClicked(
     SubmitCard(target_id);
 }
 
-void BattleScene::SubmitCard(
-    EntityId target_id)
+bool BattleScene::SubmitCard(EntityId target_id)
 {
-    if (!IsMyTurn() ||
-        !GetSelectedCard() ||
-        !IsValidTarget(target_id))
+    if (played_card_id_ || !IsValidTarget(target_id)) return false;
+    const auto id = selected_card_id_;
+    const auto result = battle_.SubmitPlayCard({ local_player_id_, id, target_id, 0 });
+    if (!result.IsOk())
     {
-        return;
+        ResetAim();
+        ui_helper::ShowToast(this, result.message, true);
+        return false;
     }
-
-    const auto instance_id = selected_card_id_;
-
     selected_card_id_ = 0;
-
-    session_->PlayCard(
-        instance_id,
-        target_id);
-
-    RefreshFromSnapshot();
+    // 下一帧再刷新，避免手牌层在 on_drop 回调中销毁正在拖动的节点。
+    played_card_id_ = id;
+    return true;
 }
 
 void BattleScene::CancelSelection()
@@ -664,6 +673,7 @@ void BattleScene::CancelSelection()
 
     RefreshFromSnapshot();
 }
+
 bool BattleScene::IsValidTarget(
     EntityId target_id) const
 {
@@ -763,6 +773,7 @@ BattleScene::GetSelectedCard() const
 
     return nullptr;
 }
+
 void BattleScene::OnEndTurn()
 {
     if (!IsMyTurn())
@@ -775,92 +786,235 @@ void BattleScene::OnEndTurn()
         return;
     }
 
+    if (played_card_id_) return;
+    CancelDrag();
     selected_card_id_ = 0;
-
-    session_->EndTurn();
-
+    auto result = battle_.SubmitEndTurn(local_player_id_);
+    if (!result.IsOk()) ui_helper::ShowToast(this, result.message, true);
     RefreshFromSnapshot();
 }
 
 void BattleScene::OnReturnToMenu()
 {
-    ui_helper::ShowConfirmDialog(
-        this,
-        "返回菜单",
-        "确定要退出当前战斗并返回主菜单吗？",
-        [this]()
-        {
-            session_->ReturnToMenu();
-        });
+    CancelDrag();
+    ui_helper::ShowToast(this, "本地战斗测试暂未接入主菜单");
 }
 
 void BattleScene::OnRestart()
 {
+    if (played_card_id_) return;
+    CancelDrag();
     ui_helper::ShowConfirmDialog(
-        this,
-        "重新开始",
-        "确定要重新开始当前模式吗？",
+        this, "重新开始", "确定要重新开始本场战斗吗？",
         [this]()
         {
+            const auto result = battle_.StartBattle(setup_);
+            if (!result.IsOk())
+            {
+                ui_helper::ShowToast(this, result.message, true);
+                return;
+            }
             selected_card_id_ = 0;
-
             victory_effect_played_ = false;
-
-            session_->RestartCurrentMode();
+            RefreshFromSnapshot();
         });
 }
-void BattleScene::update(float dt)
+
+void BattleScene::update(float)
 {
-    if (!session_)
+    if (!played_card_id_) return;
+    const auto id = std::exchange(played_card_id_, 0);
+    hand_layer_->NotifyPlayResult(id, true);
+    RefreshFromSnapshot();
+}
+
+void BattleScene::BindDrag()
+{
+    HandDragCallbacks callbacks;
+    callbacks.on_begin = [this](CardInstanceId id) { return BeginDrag(id); };
+    callbacks.on_move = [this](CardInstanceId id, const Vec2& world) {
+        return MoveDrag(id, world);
+        };
+    callbacks.on_drop = [this](CardInstanceId id, const Vec2& world) {
+        return DropCard(id, world);
+        };
+    callbacks.on_cancel = [this](CardInstanceId id) {
+        if (dragging_ && selected_card_id_ == id) ResetAim();
+        };
+    hand_layer_->SetDragCallbacks(std::move(callbacks));
+    hand_layer_->SetPlayAnimationLayout(
+        convertToWorldSpace(Vec2(640, 360)),
+        convertToWorldSpace(Vec2(1185, 140)));
+}
+
+bool BattleScene::BeginDrag(CardInstanceId id)
+{
+    if (dragging_ || played_card_id_ || !IsMyTurn() || id == 0) return false;
+    const auto* player = GetLocalPlayer();
+    const auto it = std::find_if(player->hand.begin(), player->hand.end(),
+        [id](const CardSnapshot& card) { return card.instance_id == id; });
+    if (it == player->hand.end()) return false;
+
+    const auto card = card_factory::Create(it->card_id);
+    if (player->energy < card->Info().cost)
     {
-        return;
+        ui_helper::ShowToast(this, "能量不足", true);
+        return false;
     }
 
-    if (session_->IsCoop())
+    // 先清掉点击选牌时的目标状态，拖动中只重画指示层。
+    if (selected_card_id_)
     {
-        session_->Tick();
+        selected_card_id_ = 0;
+        RefreshEnemies();
+        RefreshPlayers();
     }
+    cancel_button_->setVisible(false);
+    selected_card_id_ = id;
+    drag_type_ = card->Info().target;
+    dragging_ = true;
+    have_anchor_ = false;
+    return true;
+}
 
-    refresh_timer_ += dt;
+bool BattleScene::MoveDrag(CardInstanceId id, const Vec2& world)
+{
+    if (!dragging_ || id != selected_card_id_ || !IsMyTurn()) return false;
+    const Vec2 point = convertToNodeSpace(world);
+    aim_->clear();
+    drag_target_ = 0;
+    const Color4F gold(1.0f, 0.82f, 0.42f, 0.95f);
+    const Color4F red(1.0f, 0.30f, 0.24f, 1.0f);
+    const Color4F green(0.33f, 0.98f, 0.67f, 1.0f);
+    auto frame = [this](const Rect& box, const Color4F& color) {
+        Vec2 a(box.getMinX(), box.getMinY());
+        Vec2 b(box.getMaxX(), box.getMaxY());
+        aim_->drawRect(a, b, color);
+        aim_->drawRect(a - Vec2(2, 2), b + Vec2(2, 2), color);
+        };
 
-    if (refresh_timer_ < 0.1f)
+    // 手势回调传世界坐标。将实际节点边界统一转换为场景坐标。
+    auto enemyBox = [this](EnemyView* view) {
+        const auto size = view->getContentSize();
+        const Vec2 a = convertToNodeSpace(view->convertToWorldSpace(Vec2::ZERO));
+        const Vec2 b = convertToNodeSpace(
+            view->convertToWorldSpace(Vec2(size.width, size.height)));
+        return Rect(a.x, a.y, b.x - a.x, b.y - a.y);
+        };
+
+    const bool enemyCard = drag_type_ == TargetType::SingleEnemy;
+    const bool allyCard = drag_type_ == TargetType::AllyOrSelf;
+    if (!enemyCard && !allyCard)
     {
-        return;
-    }
-
-    refresh_timer_ = 0.0f;
-
-    const auto& notice = session_->LastNotice();
-
-    if (notice != last_notice_)
-    {
-        last_notice_ = notice;
-
-        if (!notice.empty())
+        const Rect zone(310, 275, 650, 295);
+        const bool inside = zone.containsPoint(point);
+        frame(zone, inside ? green : gold);
+        if (drag_type_ == TargetType::Self) drag_target_ = local_player_id_;
+        if (inside && drag_type_ == TargetType::AllEnemies)
         {
-            ui_helper::ShowToast(
-                this,
-                notice);
+            for (std::size_t i = 0; i < enemy_views_.size(); ++i)
+                if (snapshot_.enemies[i].hp > 0) frame(enemyBox(enemy_views_[i]), red);
+        }
+        hint_label_->setString(inside ? "松开出牌" : "拖到中央金框内");
+        return inside;
+    }
+
+    // on_begin 仅提供实例号，用首次移动时的横坐标定位手牌上沿。
+    if (!have_anchor_)
+    {
+        arrow_start_ = Vec2(std::clamp(point.x, 145.0f, 1065.0f), 210.0f);
+        have_anchor_ = true;
+    }
+    if (enemyCard)
+    {
+        for (std::size_t i = 0; i < enemy_views_.size(); ++i)
+        {
+            const auto& enemy = snapshot_.enemies[i];
+            if (enemy.hp <= 0) continue;
+            const auto box = enemyBox(enemy_views_[i]);
+            if (!box.containsPoint(point)) continue;
+            drag_target_ = enemy.id;
+            frame(box, red);
+            break;
         }
     }
-
-    if (!session_->IsCoop())
+    else
     {
-        return;
+        for (std::size_t i = 0; i < player_bounds_.size(); ++i)
+        {
+            const auto& player = snapshot_.players[i];
+            if (player.hp <= 0 || !player_bounds_[i].containsPoint(point)) continue;
+            drag_target_ = player.id;
+            frame(player_bounds_[i], green);
+            break;
+        }
     }
+    const bool valid = drag_target_ != 0;
+    DrawArrow(point, valid ? (enemyCard ? red : green) : gold);
+    hint_label_->setString(valid ? "松开出牌" :
+        (enemyCard ? "拖向存活的敌人" : "拖向自己或队友"));
+    return valid;
+}
 
-    const auto current = session_->GetSnapshot();
-
-    if (current.round != snapshot_.round ||
-        current.phase != snapshot_.phase ||
-        current.active_player_id !=
-        snapshot_.active_player_id ||
-        current.log != snapshot_.log ||
-        current.players.size() !=
-        snapshot_.players.size() ||
-        current.enemies.size() !=
-        snapshot_.enemies.size())
+void BattleScene::DrawArrow(Vec2 end, const Color4F& color)
+{
+    const Vec2 start = arrow_start_;
+    const float length = (end - start).length();
+    if (length < 12.0f) return;
+    Vec2 control = (start + end) * 0.5f;
+    control.y += std::min(95.0f, length * 0.28f);
+    const Vec2 direction = (end - control).getNormalized();
+    const Vec2 normal(-direction.y, direction.x);
+    const float head = std::min(20.0f, length * 0.24f);
+    const Vec2 base = end - direction * head;
+    Vec2 last = start;
+    for (int i = 1; i <= 32; ++i)
     {
-        RefreshFromSnapshot();
+        const float t = i / 32.0f;
+        const float u = 1.0f - t;
+        const Vec2 next = start * (u * u) + control * (2 * u * t) + base * (t * t);
+        aim_->drawSegment(last, next, 1.5f + t * 2.0f, color);
+        last = next;
     }
-}*/
+    const Vec2 wing = normal * (head * 0.55f);
+    aim_->drawTriangle(end, base + wing, base - wing, color);
+}
+
+bool BattleScene::DropCard(CardInstanceId id, const Vec2& world)
+{
+    if (!dragging_ || id != selected_card_id_) return false;
+    // 即使松开前没收到最后一次 move，也按最终落点重新命中测试。
+    const bool valid = MoveDrag(id, world);
+    const auto target = drag_target_;
+    if (!valid || !IsValidTarget(target))
+    {
+        ResetAim();
+        return false;
+    }
+    dragging_ = false;
+    aim_->clear();
+    return SubmitCard(target);
+}
+
+void BattleScene::ResetAim()
+{
+    dragging_ = false;
+    selected_card_id_ = 0;
+    drag_target_ = 0;
+    aim_->clear();
+    cancel_button_->setVisible(false);
+    hint_label_->setString("拖动手牌出牌，或点击单体牌选择目标");
+}
+
+void BattleScene::CancelDrag()
+{
+    if (!dragging_) return;
+    ResetAim();
+    hand_layer_->CancelDrag();
+}
+
+void BattleScene::onExit()
+{
+    CancelDrag();
+    Scene::onExit();
+}
