@@ -6,7 +6,7 @@
 #include "Cards/CardFactory.h"
 #include "Cards/Character.h"
 #include "Cards/HandLayer.h"
-#include "Cards/RelicLayer.h"
+#include "Cards/Relic.h"
 
 #include "Adventure/EnemyView.h"
 
@@ -136,17 +136,31 @@ bool BattleScene::CreateBattleAreas()
 
     addChild(hand_layer_, 3);
 
-    relic_layer_ = new RelicLayer();
-    relic_layer_->autorelease();
-    if (!relic_layer_->init()) return false;
+    gear_label_ = ui_helper::CreateLabel(
+        "遗物",
+        17,
+        Color4B(237, 209, 150, 255));
 
-    relic_layer_->setContentSize(
-        Size(390, 55));
+    gear_label_->setPosition(225, 295);
+    addChild(gear_label_, 3);
 
-    relic_layer_->setPosition(
-        Vec2(30, 270));
+    continue_button_ = ui_helper::CreateButton(
+        "继续",
+        Size(132, 44),
+        [this]()
+        {
+            if (!finish_ || !snapshot_.IsFinished())
+                return;
 
-    addChild(relic_layer_, 3);
+            continue_button_->setEnabled(false);
+
+            finish_(snapshot_);
+        });
+
+    continue_button_->setPosition(Vec2(820, 244));
+    continue_button_->setVisible(false);
+
+    addChild(continue_button_, 6);
 
     hint_label_ = ui_helper::CreateLabel(
         "",
@@ -230,14 +244,22 @@ void BattleScene::RefreshFromSnapshot()
 
     const auto* player = GetLocalPlayer();
 
+    std::string gear = "遗物";
+
     if (player)
     {
-        relic_layer_->Refresh(player->relics);
+        for (auto id : player->relics)
+        {
+            gear += "   " + Relic::Create(id)->Name();
+        }
     }
-    else
-    {
-        relic_layer_->Refresh({});
-    }
+
+    gear_label_->setString(gear);
+
+    continue_button_->setEnabled(true);
+
+    continue_button_->setVisible(
+        finish_ && snapshot_.IsFinished());
 
     cancel_button_->setVisible(
         selected_card_id_ != 0);
@@ -556,76 +578,7 @@ void BattleScene::RefreshHand()
 void BattleScene::OnCardClicked(
     CardInstanceId instance_id)
 {
-    if (dragging_ || played_card_id_) return;
-    if (!IsMyTurn())
-    {
-        ui_helper::ShowToast(
-            this,
-            "当前不是你的回合",
-            true);
-
-        return;
-    }
-
-    if (selected_card_id_ == instance_id)
-    {
-        CancelSelection();
-
-        return;
-    }
-
-    const auto* player = GetLocalPlayer();
-
-    if (!player)
-    {
-        return;
-    }
-
-    auto it = std::find_if(
-        player->hand.begin(),
-        player->hand.end(),
-        [instance_id](const CardSnapshot& card)
-        {
-            return card.instance_id == instance_id;
-        });
-
-    if (it == player->hand.end())
-    {
-        return;
-    }
-
-    auto card = card_factory::Create(
-        it->card_id);
-
-    const auto& info = card->Info();
-
-    if (player->energy < info.cost)
-    {
-        ui_helper::ShowToast(
-            this,
-            "能量不足",
-            true);
-
-        return;
-    }
-
-    selected_card_id_ = instance_id;
-
-    switch (info.target)
-    {
-        case TargetType::Self:
-        case TargetType::NoTarget:
-        case TargetType::AllEnemies:
-            selected_card_id_ = 0;
-            RefreshFromSnapshot();
-            hint_label_->setString("将这张牌拖到战场中央，松开使用");
-            break;
-
-        case TargetType::SingleEnemy:
-        case TargetType::AllyOrSelf:
-            RefreshFromSnapshot();
-            break;
-    }
+    return;
 }
 
 void BattleScene::OnTargetClicked(
@@ -797,9 +750,16 @@ void BattleScene::OnEndTurn()
 void BattleScene::OnReturnToMenu()
 {
     CancelDrag();
-    ui_helper::ShowToast(this, "本地战斗测试暂未接入主菜单");
-}
 
+    if (menu_)
+    {
+        ui_helper::ShowConfirmDialog(
+            this,
+            "返回菜单",
+            "本次冒险进度将丢失，确定返回吗？",
+            menu_);
+    }
+}
 void BattleScene::OnRestart()
 {
     if (played_card_id_) return;
@@ -1017,4 +977,14 @@ void BattleScene::onExit()
 {
     CancelDrag();
     Scene::onExit();
+}
+void BattleScene::SetSoloCallbacks(
+    std::function<void(const BattleSnapshot&)> finish,
+    std::function<void()> menu)
+{
+    finish_ = std::move(finish);
+    menu_ = std::move(menu);
+
+    continue_button_->setVisible(
+        finish_ && snapshot_.IsFinished());
 }
