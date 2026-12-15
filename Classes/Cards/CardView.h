@@ -21,4 +21,26 @@ public:
         bool selected = false,
         std::function<void(CardId)> on_click = nullptr
     );
+
+private:
+    friend class HandLayer;
+
+    static CardView* Build(CardId id, bool playable, bool selected,
+                           std::function<void()> click, bool standalone);
+    enum class Focus { Idle, Hover, Press, Selected, SelectedPress, Drag, Valid };
+    void ApplyVisualState(Focus focus, bool expanded, bool playable, bool insufficient);
+    bool Hit(const cocos2d::Vec2& world) const;
+    void BindInput();
+    void TriggerClick() const;
+
+    cocos2d::Node* visual_root_ = nullptr;
+    cocos2d::Node* body_ = nullptr;
+    cocos2d::Sprite* glow_ = nullptr;
+    cocos2d::Label* cost_ = nullptr;
+    Focus focus_ = Focus::Idle;
+    bool expanded_ = false;
+    bool selected_ = false;
+    bool pressed_ = false;
+    bool moved_ = false;
+    std::function<void()> click_;
 };

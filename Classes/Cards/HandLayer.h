@@ -5,6 +5,8 @@
 
 #include <functional>
 
+class CardView;
+
 struct HandDragCallbacks {
     // 请求开始拖拽
     std::function<bool(CardInstanceId)> on_begin;
@@ -56,4 +58,27 @@ public:
         const cocos2d::Vec2& showcase_world_pos,
         const cocos2d::Vec2& discard_world_pos
     );
+
+private:
+    struct Slot {
+        CardSnapshot card;
+        CardView* view;
+        TargetType target;
+        int cost;
+    };
+    Slot* Find(CardInstanceId id);
+    CardInstanceId Pick(const cocos2d::Vec2& world);
+    void Layout(bool instant = false);
+    void Move(cocos2d::Touch* touch);
+    void Release(cocos2d::Touch* touch);
+    void onExit() override;
+
+    std::vector<Slot> slots_;
+    HandDragCallbacks drag_;
+    std::function<void(CardInstanceId)> click_;
+    CardInstanceId hover_ = 0, selected_ = 0, pressed_ = 0, pending_ = 0;
+    int touch_id_ = -1, energy_ = 0;
+    bool turn_ = false, dragging_ = false, attempted_ = false, valid_ = false;
+    bool has_layout_ = false;
+    cocos2d::Vec2 showcase_, discard_;
 };
