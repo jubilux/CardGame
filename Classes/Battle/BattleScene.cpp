@@ -6,7 +6,7 @@
 #include "Cards/CardFactory.h"
 #include "Cards/Character.h"
 #include "Cards/HandLayer.h"
-#include "Cards/Relic.h"
+#include "Cards/RelicLayer.h"
 
 #include "Adventure/EnemyView.h"
 
@@ -136,13 +136,33 @@ bool BattleScene::CreateBattleAreas()
 
     addChild(hand_layer_, 3);
 
-    gear_label_ = ui_helper::CreateLabel(
-        "遗物",
-        17,
-        Color4B(237, 209, 150, 255));
+    // 创建遗物栏
+    relic_layer_ = new (std::nothrow) RelicLayer();
 
-    gear_label_->setPosition(225, 295);
-    addChild(gear_label_, 3);
+    if (!relic_layer_)
+    {
+        return false;
+    }
+
+    if (!relic_layer_->init())
+    {
+        delete relic_layer_;
+        relic_layer_ = nullptr;
+        return false;
+    }
+
+    relic_layer_->autorelease();
+
+    // 设置遗物栏大小
+    relic_layer_->setContentSize(
+        Size(390, 55));
+
+    // 设置遗物栏位置
+    relic_layer_->setPosition(
+        Vec2(30, 270));
+
+    // 遗物说明框需要显示在手牌上方
+    addChild(relic_layer_, 9);
 
     continue_button_ = ui_helper::CreateButton(
         "继续",
@@ -167,23 +187,10 @@ bool BattleScene::CreateBattleAreas()
         19,
         Color4B(255, 225, 150, 255));
 
-    hint_label_->setPosition(620, 244);
+    hint_label_->setPosition(640, 244);
 
     addChild(hint_label_, 5);
 
-    cancel_button_ = ui_helper::CreateButton(
-        "取消选择",
-        Size(130, 42),
-        [this]()
-        {
-            CancelSelection();
-        });
-
-    cancel_button_->setPosition(Vec2(920, 244));
-
-    cancel_button_->setVisible(false);
-
-    addChild(cancel_button_, 5);
     aim_ = DrawNode::create();
     addChild(aim_, 8);
     BindDrag();
@@ -220,15 +227,16 @@ void BattleScene::CreateHUD()
 void BattleScene::RefreshFromSnapshot()
 {
     CancelDrag();
-    snapshot_ = battle_.GetSnapshot();
-    // 本地双人调试时，显示当前行动玩家的手牌。
-    if (snapshot_.active_player_id > 0)
-        local_player_id_ = snapshot_.active_player_id;
 
-    if (!IsMyTurn() || !GetSelectedCard())
+    snapshot_ = battle_.GetSnapshot();
+
+    if (snapshot_.active_player_id > 0)
     {
-        selected_card_id_ = 0;
+        local_player_id_ =
+            snapshot_.active_player_id;
     }
+
+    selected_card_id_ = 0;
 
     hud_layer_->Refresh(
         snapshot_,
@@ -244,25 +252,19 @@ void BattleScene::RefreshFromSnapshot()
 
     const auto* player = GetLocalPlayer();
 
-    std::string gear = "遗物";
-
     if (player)
     {
-        for (auto id : player->relics)
-        {
-            gear += "   " + Relic::Create(id)->Name();
-        }
+        relic_layer_->Refresh(player->relics);
     }
-
-    gear_label_->setString(gear);
+    else
+    {
+        relic_layer_->Refresh({});
+    }
 
     continue_button_->setEnabled(true);
 
     continue_button_->setVisible(
         finish_ && snapshot_.IsFinished());
-
-    cancel_button_->setVisible(
-        selected_card_id_ != 0);
 
     if (snapshot_.phase == BattlePhase::Victory)
     {
@@ -285,29 +287,10 @@ void BattleScene::RefreshFromSnapshot()
     {
         hint_label_->setString("等待其他角色行动");
     }
-    else if (selected_card_id_ != 0)
-    {
-        const auto* selected = GetSelectedCard();
-
-        auto card = card_factory::Create(
-            selected->card_id);
-
-        if (card->Info().target ==
-            TargetType::AllyOrSelf)
-        {
-            hint_label_->setString(
-                "请选择自己或队友");
-        }
-        else
-        {
-            hint_label_->setString(
-                "请选择攻击目标");
-        }
-    }
     else
     {
         hint_label_->setString(
-            "拖动手牌出牌，或点击单体牌选择目标");
+            "拖动手牌至目标或战场中央释放");
     }
 }
 
@@ -440,31 +423,6 @@ void BattleScene::RefreshPlayers()
         status_label->setPosition(x, y - 27);
 
         player_area_->addChild(status_label, 2);
-
-        if (targetable)
-        {
-            auto target = ui::Widget::create();
-
-            target->setContentSize(
-                Size(380, 112));
-
-            target->setAnchorPoint(
-                Vec2(0.5f, 0.5f));
-
-            target->setPosition(Vec2(x, y));
-
-            target->setTouchEnabled(true);
-
-            const PlayerId id = player.id;
-
-            target->addClickEventListener(
-                [this, id](Ref*)
-                {
-                    OnTargetClicked(id);
-                });
-
-            player_area_->addChild(target, 5);
-        }
     }
 }
 
@@ -500,28 +458,36 @@ void BattleScene::RefreshEnemies()
         const std::size_t count =
             snapshot_.enemies.size();
 
+        const float spacing = 280.0f;
+
+        const float start_x =
+            855.0f -
+            (static_cast<float>(count) - 1.0f) *
+            spacing * 0.5f;
+
         for (std::size_t i = 0; i < count; ++i)
         {
-            const auto& enemy = snapshot_.enemies[i];
-
-            const bool targetable =
-                selected_card_id_ != 0 &&
-                IsValidTarget(enemy.id);
+            const auto& enemy =
+                snapshot_.enemies[i];
 
             auto view = EnemyView::Create(
                 enemy,
-                targetable,
-                [this](EnemyId id)
-                {
-                    OnTargetClicked(id);
-                });
+                false,
+                nullptr);
 
-            const float spacing = 280.0f;
+            if (!view)
+            {
+                enemy_area_->removeAllChildren();
+                enemy_views_.clear();
+                enemy_ids_.clear();
 
-            const float start_x =
-                855.0f -
-                (static_cast<float>(count) - 1.0f) *
-                spacing * 0.5f;
+                ui_helper::ShowToast(
+                    this,
+                    "敌人界面创建失败",
+                    true);
+
+                return;
+            }
 
             view->setPosition(
                 start_x +
@@ -540,15 +506,9 @@ void BattleScene::RefreshEnemies()
         i < snapshot_.enemies.size();
         ++i)
     {
-        const auto& enemy = snapshot_.enemies[i];
-
-        const bool targetable =
-            selected_card_id_ != 0 &&
-            IsValidTarget(enemy.id);
-
         enemy_views_[i]->Refresh(
-            enemy,
-            targetable);
+            snapshot_.enemies[i],
+            false);
     }
 }
 
@@ -559,7 +519,6 @@ void BattleScene::RefreshHand()
     if (!player)
     {
         hand_layer_->setVisible(false);
-
         return;
     }
 
@@ -567,41 +526,11 @@ void BattleScene::RefreshHand()
 
     hand_layer_->Refresh(
         *player,
-        selected_card_id_,
+        0,
         IsMyTurn() && !played_card_id_,
-        [this](CardInstanceId instance_id)
-        {
-            OnCardClicked(instance_id);
-        });
+        nullptr);
 }
 
-void BattleScene::OnCardClicked(
-    CardInstanceId instance_id)
-{
-    return;
-}
-
-void BattleScene::OnTargetClicked(
-    EntityId target_id)
-{
-    if (dragging_ || played_card_id_ || !IsMyTurn() ||
-        selected_card_id_ == 0)
-    {
-        return;
-    }
-
-    if (!IsValidTarget(target_id))
-    {
-        ui_helper::ShowToast(
-            this,
-            "无法选择该目标",
-            true);
-
-        return;
-    }
-
-    SubmitCard(target_id);
-}
 
 bool BattleScene::SubmitCard(EntityId target_id)
 {
@@ -618,13 +547,6 @@ bool BattleScene::SubmitCard(EntityId target_id)
     // 下一帧再刷新，避免手牌层在 on_drop 回调中销毁正在拖动的节点。
     played_card_id_ = id;
     return true;
-}
-
-void BattleScene::CancelSelection()
-{
-    selected_card_id_ = 0;
-
-    RefreshFromSnapshot();
 }
 
 bool BattleScene::IsValidTarget(
@@ -809,31 +731,91 @@ void BattleScene::BindDrag()
 
 bool BattleScene::BeginDrag(CardInstanceId id)
 {
-    if (dragging_ || played_card_id_ || !IsMyTurn() || id == 0) return false;
-    const auto* player = GetLocalPlayer();
-    const auto it = std::find_if(player->hand.begin(), player->hand.end(),
-        [id](const CardSnapshot& card) { return card.instance_id == id; });
-    if (it == player->hand.end()) return false;
-
-    const auto card = card_factory::Create(it->card_id);
-    if (player->energy < card->Info().cost)
+    if (dragging_ ||
+        played_card_id_ ||
+        !IsMyTurn() ||
+        id == 0)
     {
-        ui_helper::ShowToast(this, "能量不足", true);
         return false;
     }
 
-    // 先清掉点击选牌时的目标状态，拖动中只重画指示层。
-    if (selected_card_id_)
+    const auto* player = GetLocalPlayer();
+
+    if (!player)
     {
-        selected_card_id_ = 0;
-        RefreshEnemies();
-        RefreshPlayers();
+        return false;
     }
-    cancel_button_->setVisible(false);
+
+    auto it = std::find_if(
+        player->hand.begin(),
+        player->hand.end(),
+        [id](const CardSnapshot& card)
+        {
+            return card.instance_id == id;
+        });
+
+    if (it == player->hand.end())
+    {
+        return false;
+    }
+
+    const auto card =
+        card_factory::Create(it->card_id);
+
+    if (player->energy < card->Info().cost)
+    {
+        ui_helper::ShowToast(
+            this,
+            "能量不足",
+            true);
+
+        return false;
+    }
+
     selected_card_id_ = id;
+
     drag_type_ = card->Info().target;
+
     dragging_ = true;
+
     have_anchor_ = false;
+
+    drag_target_ = 0;
+
+    aim_->clear();
+
+    switch (drag_type_)
+    {
+        case TargetType::SingleEnemy:
+
+            hint_label_->setString(
+                "拖向敌人，松开出牌");
+
+            break;
+
+        case TargetType::AllyOrSelf:
+
+            hint_label_->setString(
+                "拖向自己或队友，松开出牌");
+
+            break;
+
+        case TargetType::AllEnemies:
+
+            hint_label_->setString(
+                "拖至战场中央，攻击所有敌人");
+
+            break;
+
+        case TargetType::Self:
+        case TargetType::NoTarget:
+
+            hint_label_->setString(
+                "拖至战场中央，松开出牌");
+
+            break;
+    }
+
     return true;
 }
 
@@ -959,11 +941,37 @@ bool BattleScene::DropCard(CardInstanceId id, const Vec2& world)
 void BattleScene::ResetAim()
 {
     dragging_ = false;
+
     selected_card_id_ = 0;
+
     drag_target_ = 0;
+
+    drag_type_ = TargetType::NoTarget;
+
+    have_anchor_ = false;
+
+    arrow_start_ = Vec2::ZERO;
+
     aim_->clear();
-    cancel_button_->setVisible(false);
-    hint_label_->setString("拖动手牌出牌，或点击单体牌选择目标");
+
+    if (snapshot_.phase == BattlePhase::Victory)
+    {
+        hint_label_->setString("战斗胜利");
+    }
+    else if (snapshot_.phase == BattlePhase::Defeat)
+    {
+        hint_label_->setString("战斗失败");
+    }
+    else if (!IsMyTurn())
+    {
+        hint_label_->setString(
+            "等待其他角色行动");
+    }
+    else
+    {
+        hint_label_->setString(
+            "拖动手牌至目标或战场中央释放");
+    }
 }
 
 void BattleScene::CancelDrag()

@@ -14,6 +14,7 @@ class BattleHUDLayer;
 class BattleLogPanel;
 class HandLayer;
 class EnemyView;
+class RelicLayer;
 
 class BattleScene : public cocos2d::Scene
 {
@@ -39,12 +40,9 @@ private:
     void RefreshEnemies();
     void RefreshHand();
 
-    void OnCardClicked(CardInstanceId instance_id);
-    void OnTargetClicked(EntityId target_id);
     void OnEndTurn();
     void OnReturnToMenu();
     void OnRestart();
-    void CancelSelection();
 
     bool SubmitCard(EntityId target_id);
 
@@ -92,7 +90,7 @@ private:
     BattleLogPanel* log_panel_ = nullptr;
     HandLayer* hand_layer_ = nullptr;
 
-    cocos2d::Label* gear_label_ = nullptr;
+    RelicLayer* relic_layer_ = nullptr;
     cocos2d::ui::Button* continue_button_ = nullptr;
 
     std::function<void(const BattleSnapshot&)> finish_;
@@ -102,7 +100,6 @@ private:
     cocos2d::Node* enemy_area_ = nullptr;
 
     cocos2d::Label* hint_label_ = nullptr;
-    cocos2d::ui::Button* cancel_button_ = nullptr;
 
     std::vector<EnemyView*> enemy_views_;
     std::vector<EnemyId> enemy_ids_;
