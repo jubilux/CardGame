@@ -205,10 +205,9 @@ void Shade(Node* body, bool playable) {
 }
 } // namespace
 
-CardView* CardView::Create(const CardSnapshot& card, bool playable, bool selected,
-                           std::function<void(CardInstanceId)> on_click) {
-    return Build(card.card_id, playable, selected,
-        [id = card.instance_id, fn = std::move(on_click)] { if (fn) fn(id); }, false);
+CardView* CardView::Create(const CardSnapshot& card, bool playable, bool,
+                           std::function<void(CardInstanceId)>) {
+    return Build(card.card_id, playable, false, nullptr, false);
 }
 
 CardView* CardView::Create(CardId id, bool selected, std::function<void(CardId)> on_click) {
@@ -261,7 +260,7 @@ CardView* CardView::Build(CardId id, bool playable, bool selected,
     view->selected_ = selected;
     view->click_ = std::move(click);
     view->ApplyVisualState(selected ? Focus::Selected : Focus::Idle,
-                           !standalone && selected, playable, false);
+                           false, playable, false);
     if (standalone && view->click_) view->BindInput();
     return view;
 }

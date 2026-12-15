@@ -33,7 +33,7 @@ public:
 
     bool init() override;
 
-    // 刷新手牌，保留团队原有契约
+    // 战斗只接受拖拽。selected_id 和 on_card_click 仅为兼容保留，传 0 和 nullptr 即可。
     void Refresh(
         const PlayerSnapshot& player,
         CardInstanceId selected_id,
@@ -75,8 +75,7 @@ private:
 
     std::vector<Slot> slots_;
     HandDragCallbacks drag_;
-    std::function<void(CardInstanceId)> click_;
-    CardInstanceId hover_ = 0, selected_ = 0, pressed_ = 0, pending_ = 0;
+    CardInstanceId hover_ = 0, pressed_ = 0, pending_ = 0;
     int touch_id_ = -1, energy_ = 0;
     bool turn_ = false, dragging_ = false, attempted_ = false, valid_ = false;
     bool has_layout_ = false;

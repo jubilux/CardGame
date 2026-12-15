@@ -7,7 +7,7 @@
 
 class CardView : public cocos2d::Node {
 public:
-    // 战斗手牌，保留团队原有契约
+    // 战斗手牌由 HandLayer 控制，忽略兼容参数 selected 和 on_click。
     static CardView* Create(
         const CardSnapshot& card,
         bool playable,

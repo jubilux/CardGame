@@ -56,10 +56,9 @@ HandLayer::Slot* HandLayer::Find(CardInstanceId id) {
     return nullptr;
 }
 
-void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId selected,
-                        bool turn, std::function<void(CardInstanceId)> click) {
+void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
+                        bool turn, std::function<void(CardInstanceId)>) {
     if (pressed_) CancelDrag();
-    click_ = std::move(click);
     energy_ = player.energy;
     turn_ = turn;
     std::vector<Slot> next;
@@ -74,8 +73,7 @@ void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId selected,
         auto info = std::find_if(specs.begin(), specs.end(),
             [&](const CardInfo& i) { return i.id == c.card_id; });
         if (info == specs.end()) continue;
-        auto* view = CardView::Create(c, turn && energy_ >= info->cost, false,
-            [this](CardInstanceId id) { auto fn = click_; if (fn) fn(id); });
+        auto* view = CardView::Create(c, turn && energy_ >= info->cost, false, nullptr);
         if (!view) continue;
         view->setScale(kHeight / 700);
         view->setName("hand." + std::to_string(c.instance_id));
@@ -84,7 +82,6 @@ void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId selected,
     }
     for (auto& old : slots_) if (old.view) old.view->removeFromParent();
     slots_ = std::move(next);
-    selected_ = Find(selected) ? selected : 0;
     if (!Find(hover_)) hover_ = 0;
     if (!Find(pending_)) pending_ = 0;
     Layout(true);
@@ -95,7 +92,7 @@ CardInstanceId HandLayer::Pick(const Vec2& world) {
     auto point = convertToNodeSpace(world);
     const auto size = getContentSize();
     // 放大牌置顶，优先命中实际可见区域。下缘空出的窄带仍属于原槽位。
-    auto* s = Find(selected_ ? selected_ : hover_);
+    auto* s = Find(hover_);
     if (s && s->view->expanded_) {
         auto local = s->view->visual_root_->convertToNodeSpace(world);
         if (Rect(0, 0, 500, 700).containsPoint(local)) return s->card.instance_id;
@@ -112,7 +109,7 @@ void HandLayer::Layout(bool instant) {
     const auto size = getContentSize();
     const int count = static_cast<int>(slots_.size());
     const float step = count == 1 ? 0.f : std::clamp((size.width-kWidth)/(count-1), 0.f, kWidth+14);
-    const auto focus = dragging_ ? pressed_ : selected_ ? selected_ : hover_;
+    const auto focus = pressed_ ? pressed_ : hover_;
     auto* active = Find(focus);
     const int index = active ? static_cast<int>(active - slots_.data()) : -1;
     const bool spread = active && (!dragging_ || Aimed(active->target));
@@ -131,7 +128,6 @@ void HandLayer::Layout(bool instant) {
         using F = CardView::Focus;
         F state = F::Idle;
         if (drag) state = valid_ ? F::Valid : F::Drag;
-        else if (id == selected_) state = down ? F::SelectedPress : F::Selected;
         else if (down) state = F::Press;
         else if (id == hover_) state = F::Hover;
         v->ApplyVisualState(state, expand, turn_ && energy_ >= s.cost, turn_ && energy_ < s.cost);
@@ -164,13 +160,13 @@ void HandLayer::Move(Touch* t) {
     if (!Visible(this)) { CancelDrag(); return; }
     const auto id = pressed_;
     const Vec2 world = t->getLocation();
-    if (!attempted_ && world.distance(t->getStartLocation()) >= kThreshold) {
+    // GLView 已折算设计分辨率，直接比较触点距离，避免投影转换造成阈值边界误差。
+    if (!attempted_ && t->getLocationInView().distance(t->getStartLocationInView()) >= kThreshold) {
         attempted_ = true;
         auto begin = drag_.on_begin;
         bool allowed = begin && begin(id);
         if (pressed_ != id) return;
         dragging_ = allowed;
-        if (allowed) selected_ = 0;
         Layout();
     }
     if (!dragging_) return;
@@ -188,12 +184,10 @@ void HandLayer::Release(Touch* t) {
     const auto id = pressed_;
     const auto point = t->getLocation();
     const bool drop = dragging_;
-    const bool click = !attempted_ && point.distance(t->getStartLocation()) < kThreshold &&
-                       Pick(point) == id;
     pressed_ = 0;
     touch_id_ = -1;
     dragging_ = attempted_ = valid_ = false;
-    hover_ = click ? id : 0;
+    hover_ = drop ? 0 : Pick(point);
     if (drop) {
         auto submit = drag_.on_drop;
         pending_ = id;
@@ -201,9 +195,6 @@ void HandLayer::Release(Touch* t) {
         pending_ = 0;
     }
     Layout();
-    if (click) {
-        if (auto* slot = Find(id)) slot->view->TriggerClick();
-    }
 }
 
 void HandLayer::CancelDrag() {
@@ -254,6 +245,6 @@ void HandLayer::NotifyPlayResult(CardInstanceId id, bool success) {
     }
     slot->view->removeFromParent();
     slots_.erase(slots_.begin() + (slot - slots_.data()));
-    selected_ = hover_ = 0;
+    hover_ = 0;
     Layout();
 }
