@@ -318,29 +318,17 @@ void BattleScene::RefreshFromSnapshot()
 
     continue_button_->setEnabled(true);
 
-    continue_button_->setVisible(
-        finish_ && snapshot_.IsFinished());
+    continue_button_->setVisible(false);
 
-    if (snapshot_.phase == BattlePhase::Victory)
+    if (snapshot_.IsFinished())
     {
-        hint_label_->setString("战斗胜利");
-
-        if (!victory_effect_played_)
-        {
-            victory_effect_played_ = true;
-
-            ui_helper::SpawnVictoryParticles(
-                this,
-                Vec2(640, 390));
-        }
-    }
-    else if (snapshot_.phase == BattlePhase::Defeat)
-    {
-        hint_label_->setString("战斗失败");
+        // 等待事件队列播放完成
+        hint_label_->setString("");
     }
     else if (!IsMyTurn())
     {
-        hint_label_->setString("等待其他角色行动");
+        hint_label_->setString(
+            "等待其他角色行动");
     }
     else
     {
@@ -546,7 +534,7 @@ void BattleScene::CreatePlayerView(
         // 让角色朝向右侧敌人
         view.portrait->setFlippedX(true);
 
-        view.root->addChild(
+        view.motion_node->addChild(
             view.portrait,
             1);
 
@@ -595,7 +583,7 @@ void BattleScene::CreatePlayerView(
 
         placeholder->setPosition(0, -50);
 
-        view.root->addChild(
+        view.motion_node->addChild(
             placeholder,
             1);
 
@@ -1217,6 +1205,11 @@ BattleScene::GetSelectedCard() const
 
 void BattleScene::OnEndTurn()
 {
+    if (IsPlayingBattleEvents())
+    {
+        return;
+    }
+
     if (!IsMyTurn())
     {
         ui_helper::ShowToast(
@@ -1250,22 +1243,49 @@ void BattleScene::OnReturnToMenu()
 }
 void BattleScene::OnRestart()
 {
-    if (played_card_id_) return;
+    if (played_card_id_ ||
+        IsPlayingBattleEvents())
+    {
+        return;
+    }
+
     CancelDrag();
+
     ui_helper::ShowConfirmDialog(
-        this, "重新开始", "确定要重新开始本场战斗吗？",
+        this,
+        "重新开始",
+        "确定要重新开始本场战斗吗？",
+
         [this]()
         {
-            const auto result = battle_.StartBattle(setup_);
+            const auto result =
+                battle_.StartBattle(setup_);
+
             if (!result.IsOk())
             {
-                ui_helper::ShowToast(this, result.message, true);
+                ui_helper::ShowToast(
+                    this,
+                    result.message,
+                    true);
+
                 return;
             }
+
+            // 清除上一场战斗事件
             ClearBattleEvents();
 
-            selected_card_id_ = 0;
+            // 清除玩家和敌人视图
+            player_area_->removeAllChildren();
+            enemy_area_->removeAllChildren();
 
+            player_views_.clear();
+            player_bounds_.clear();
+
+            enemy_views_.clear();
+            enemy_ids_.clear();
+
+            // 重置操作状态
+            selected_card_id_ = 0;
             played_card_id_ = 0;
 
             victory_effect_played_ = false;
@@ -1276,7 +1296,7 @@ void BattleScene::OnRestart()
 
 void BattleScene::update(float dt)
 {
-    // 处理成功出牌后的手牌动画
+    // 成功出牌后的手牌刷新
     if (played_card_id_ != 0)
     {
         const auto id =
@@ -1289,8 +1309,48 @@ void BattleScene::update(float dt)
         RefreshFromSnapshot();
     }
 
-    // 每帧更新战斗事件队列
+    // 更新战斗事件队列
     UpdateBattleEvents(dt);
+
+    // 动画尚未播放完毕
+    if (IsPlayingBattleEvents())
+    {
+        return;
+    }
+
+    // 战斗尚未结束
+    if (!snapshot_.IsFinished())
+    {
+        return;
+    }
+
+    // 战斗胜利
+    if (snapshot_.phase == BattlePhase::Victory)
+    {
+        if (!victory_effect_played_)
+        {
+            victory_effect_played_ = true;
+
+            hint_label_->setString(
+                "战斗胜利");
+
+            ui_helper::SpawnVictoryParticles(
+                this,
+                Vec2(640, 390));
+        }
+    }
+    // 战斗失败
+    else if (snapshot_.phase == BattlePhase::Defeat)
+    {
+        hint_label_->setString(
+            "战斗失败");
+    }
+
+    // 动画结束后显示继续按钮
+    if (finish_ && continue_button_)
+    {
+        continue_button_->setVisible(true);
+    }
 }
 
 void BattleScene::BindDrag()
@@ -1316,6 +1376,7 @@ bool BattleScene::BeginDrag(CardInstanceId id)
 {
     if (dragging_ ||
         played_card_id_ ||
+        IsPlayingBattleEvents() ||
         !IsMyTurn() ||
         id == 0)
     {
@@ -1580,7 +1641,9 @@ void BattleScene::SetSoloCallbacks(
     menu_ = std::move(menu);
 
     continue_button_->setVisible(
-        finish_ && snapshot_.IsFinished());
+        finish_ &&
+        snapshot_.IsFinished() &&
+        !IsPlayingBattleEvents());
 }
 
 void BattleScene::CollectBattleEvents()
@@ -1600,6 +1663,10 @@ void BattleScene::ClearBattleEvents()
 
     event_wait_time_ = 0.0f;
 
+    // 取消尚未执行的命中回调
+    stopAllActionsByTag(3102);
+
+    // 清除原有飘字
     ClearFloatingTexts();
 }
 
@@ -1638,95 +1705,251 @@ void BattleScene::UpdateBattleEvents(float dt)
 float BattleScene::PlayBattleEvent(
     const BattleEvent& event)
 {
-    // 播放数值变化特效
-    PlayFloatingEffect(event);
-
-    const char* event_name = "Unknown";
-
-    switch (event.type)
-    {
-        case BattleEventType::CardPlayed:
-            event_name = "CardPlayed";
-            break;
-
-        case BattleEventType::Damage:
-            event_name = "Damage";
-            break;
-
-        case BattleEventType::BlockAbsorbed:
-            event_name = "BlockAbsorbed";
-            break;
-
-        case BattleEventType::GainBlock:
-            event_name = "GainBlock";
-            break;
-
-        case BattleEventType::ApplyPoison:
-            event_name = "ApplyPoison";
-            break;
-
-        case BattleEventType::PoisonDamage:
-            event_name = "PoisonDamage";
-            break;
-
-        case BattleEventType::ConsumePoison:
-            event_name = "ConsumePoison";
-            break;
-
-        case BattleEventType::DrawCard:
-            event_name = "DrawCard";
-            break;
-
-        case BattleEventType::DiscardCard:
-            event_name = "DiscardCard";
-            break;
-
-        case BattleEventType::GainEnergy:
-            event_name = "GainEnergy";
-            break;
-
-        case BattleEventType::EnemyAction:
-            event_name = "EnemyAction";
-            break;
-
-        case BattleEventType::EntityDeath:
-            event_name = "EntityDeath";
-            break;
-
-        case BattleEventType::BossEnrage:
-            event_name = "BossEnrage";
-            break;
-
-        case BattleEventType::PlayerTurnStart:
-            event_name = "PlayerTurnStart";
-            break;
-
-        case BattleEventType::PlayerTurnEnd:
-            event_name = "PlayerTurnEnd";
-            break;
-
-        case BattleEventType::EnemyTurnStart:
-            event_name = "EnemyTurnStart";
-            break;
-
-        case BattleEventType::Victory:
-            event_name = "Victory";
-            break;
-
-        case BattleEventType::Defeat:
-            event_name = "Defeat";
-            break;
-    }
+    const EntityId source = event.source_id;
+    const EntityId target = event.target_id;
 
     CCLOG(
-        "[BattleEvent] %s | source=%d | target=%d | value=%d | card=%d",
-        event_name,
-        event.source_id,
-        event.target_id,
+        "[BattleEvent] type=%d source=%d target=%d value=%d card=%d",
+        static_cast<int>(event.type),
+        source,
+        target,
         event.value,
         event.card_id);
 
-    return 0.0f;
+    switch (event.type)
+    {
+        // =====================================
+        // 实际生命伤害
+        // =====================================
+
+        case BattleEventType::Damage:
+        {
+            if (event.value <= 0)
+            {
+                return 0.0f;
+            }
+
+            // 攻击者突进
+            if (source > 0 && source != target)
+            {
+                PlayAttackAnimation(source);
+            }
+
+            // 等待攻击动作到达命中位置
+            auto hit = Sequence::create(
+
+                DelayTime::create(0.15f),
+
+                CallFunc::create(
+                    [this, event]()
+                    {
+                        // 目标受击震动
+                        PlayHitAnimation(event.target_id);
+
+                        // 使用已有的飘字系统
+                        PlayFloatingEffect(event);
+                    }),
+
+                nullptr);
+
+            hit->setTag(3102);
+
+            runAction(hit);
+
+            return 0.42f;
+        }
+
+        // =====================================
+        // 护盾抵挡伤害
+        // =====================================
+
+        case BattleEventType::BlockAbsorbed:
+        {
+            if (event.value <= 0)
+            {
+                return 0.0f;
+            }
+
+            // 判断护盾抵挡后是否还有生命伤害
+            const bool hasDamage =
+                !event_queue_.empty() &&
+                event_queue_.front().type ==
+                BattleEventType::Damage &&
+                event_queue_.front().source_id == source &&
+                event_queue_.front().target_id == target;
+
+            // 部分格挡时，只让后面的伤害事件播放攻击动作
+            if (hasDamage)
+            {
+                PlayFloatingEffect(event);
+
+                return 0.05f;
+            }
+
+            // 完全格挡时仍然播放攻击动作
+            if (source > 0 && source != target)
+            {
+                PlayAttackAnimation(source);
+            }
+
+            auto block = Sequence::create(
+
+                DelayTime::create(0.15f),
+
+                CallFunc::create(
+                    [this, event]()
+                    {
+                        PlayFloatingEffect(event);
+                    }),
+
+                nullptr);
+
+            block->setTag(3102);
+
+            runAction(block);
+
+            return 0.42f;
+        }
+
+        // =====================================
+        // 获得护盾
+        // =====================================
+
+        case BattleEventType::GainBlock:
+        {
+            PlayFloatingEffect(event);
+
+            return 0.15f;
+        }
+
+        // =====================================
+        // 施加中毒
+        // =====================================
+
+        case BattleEventType::ApplyPoison:
+        {
+            PlayFloatingEffect(event);
+
+            return 0.15f;
+        }
+
+        // =====================================
+        // 中毒扣血
+        // =====================================
+
+        case BattleEventType::PoisonDamage:
+        {
+            PlayHitAnimation(target);
+
+            PlayFloatingEffect(event);
+
+            return 0.25f;
+        }
+
+        // =====================================
+        // 消耗中毒
+        // =====================================
+
+        case BattleEventType::ConsumePoison:
+        {
+            PlayFloatingEffect(event);
+
+            return 0.0f;
+        }
+
+        // =====================================
+        // 获得能量
+        // =====================================
+
+        case BattleEventType::GainEnergy:
+        {
+            PlayFloatingEffect(event);
+
+            return 0.0f;
+        }
+
+        // =====================================
+        // 角色死亡
+        // =====================================
+
+        case BattleEventType::EntityDeath:
+        {
+            // 敌人死亡
+            if (auto* enemy = FindEnemyView(target))
+            {
+                enemy->PlayDeathAnimation();
+
+                return 0.50f;
+            }
+
+            // 玩家死亡
+            if (auto* player = FindPlayerView(target))
+            {
+                if (player->motion_node)
+                {
+                    player->motion_node->runAction(
+                        FadeTo::create(0.4f, 100));
+                }
+
+                return 0.45f;
+            }
+
+            return 0.0f;
+        }
+
+        // =====================================
+        // Boss 狂暴
+        // =====================================
+
+        case BattleEventType::BossEnrage:
+        {
+            ShowFloatingText(
+                target,
+                "狂暴！",
+                Color4B(255, 65, 35, 255),
+                42.0f);
+
+            PlayHitAnimation(target);
+
+            return 0.45f;
+        }
+
+        // =====================================
+        // 胜利
+        // =====================================
+
+        case BattleEventType::Victory:
+        {
+            return 0.0f;
+        }
+
+        // =====================================
+        // 失败
+        // =====================================
+
+        case BattleEventType::Defeat:
+        {
+            return 0.0f;
+        }
+
+        // =====================================
+        // 其他事件
+        // =====================================
+
+        case BattleEventType::CardPlayed:
+        case BattleEventType::DrawCard:
+        case BattleEventType::DiscardCard:
+        case BattleEventType::EnemyAction:
+        case BattleEventType::PlayerTurnStart:
+        case BattleEventType::PlayerTurnEnd:
+        case BattleEventType::EnemyTurnStart:
+
+            return 0.0f;
+
+        default:
+
+            return 0.0f;
+    }
 }
 
 bool BattleScene::GetEntityPosition(
@@ -2059,4 +2282,193 @@ void BattleScene::ClearFloatingTexts()
     {
         floating_layer_->removeAllChildren();
     }
+}
+
+// =========================================
+// 根据实体 ID 查找敌人
+// =========================================
+
+EnemyView* BattleScene::FindEnemyView(EntityId id)
+{
+    for (auto* view : enemy_views_)
+    {
+        if (view && view->GetEnemyId() == id)
+        {
+            return view;
+        }
+    }
+
+    return nullptr;
+}
+
+// =========================================
+// 获取玩家或敌人的动作节点
+// =========================================
+
+Node* BattleScene::GetEntityArt(EntityId id)
+{
+    // 查找玩家
+    if (auto* player = FindPlayerView(id))
+    {
+        return player->motion_node;
+    }
+
+    // 查找敌人
+    if (auto* enemy = FindEnemyView(id))
+    {
+        return enemy->GetArtNode();
+    }
+
+    return nullptr;
+}
+// =========================================
+// 判断战斗事件是否仍在播放
+// =========================================
+
+bool BattleScene::IsPlayingBattleEvents() const
+{
+    return !event_queue_.empty() ||
+        event_wait_time_ > 0.0f;
+}
+// =========================================
+// 攻击突进动画
+// =========================================
+
+void BattleScene::PlayAttackAnimation(EntityId id)
+{
+    auto* node = GetEntityArt(id);
+
+    if (!node)
+    {
+        return;
+    }
+
+    const bool isPlayer =
+        FindPlayerView(id) != nullptr;
+
+    // 玩家向右攻击，敌人向左攻击
+    const float direction =
+        isPlayer ? 1.0f : -1.0f;
+
+    // 使用固定的初始位置，避免连续攻击造成偏移
+    Vec2 origin = Vec2::ZERO;
+
+    if (!isPlayer)
+    {
+        auto* enemy = FindEnemyView(id);
+
+        if (!enemy)
+        {
+            return;
+        }
+
+        origin = Vec2(
+            enemy->getContentSize().width * 0.5f,
+            0.0f);
+    }
+
+    constexpr int kMotionTag = 3101;
+
+    node->stopActionByTag(kMotionTag);
+    node->setPosition(origin);
+
+    // 攻击前稍微后撤蓄力
+    auto prepare = EaseSineOut::create(
+        MoveTo::create(
+            0.065f,
+            origin + Vec2(-10.0f * direction, 0)));
+
+    // 快速向前突进
+    auto attack = EaseExponentialOut::create(
+        MoveTo::create(
+            0.10f,
+            origin + Vec2(55.0f * direction, 5)));
+
+    // 命中时短暂停顿
+    auto pause = DelayTime::create(0.045f);
+
+    // 返回原来的位置
+    auto back = EaseSineInOut::create(
+        MoveTo::create(
+            0.18f,
+            origin));
+
+    auto action = Sequence::create(
+        prepare,
+        attack,
+        pause,
+        back,
+        nullptr);
+
+    action->setTag(kMotionTag);
+
+    node->runAction(action);
+}
+// =========================================
+// 受击震动动画
+// =========================================
+
+void BattleScene::PlayHitAnimation(EntityId id)
+{
+    auto* node = GetEntityArt(id);
+
+    if (!node)
+    {
+        return;
+    }
+
+    const bool isPlayer =
+        FindPlayerView(id) != nullptr;
+
+    const float direction =
+        isPlayer ? -1.0f : 1.0f;
+
+    Vec2 origin = Vec2::ZERO;
+
+    if (!isPlayer)
+    {
+        auto* enemy = FindEnemyView(id);
+
+        if (!enemy)
+        {
+            return;
+        }
+
+        origin = Vec2(
+            enemy->getContentSize().width * 0.5f,
+            0.0f);
+    }
+
+    constexpr int kMotionTag = 3101;
+
+    node->stopActionByTag(kMotionTag);
+    node->setPosition(origin);
+
+    auto shake = Sequence::create(
+
+        MoveTo::create(
+            0.035f,
+            origin + Vec2(14.0f * direction, 3)),
+
+        MoveTo::create(
+            0.035f,
+            origin + Vec2(-7.0f * direction, -2)),
+
+        MoveTo::create(
+            0.035f,
+            origin + Vec2(5.0f * direction, 1)),
+
+        MoveTo::create(
+            0.035f,
+            origin + Vec2(-3.0f * direction, 0)),
+
+        MoveTo::create(
+            0.035f,
+            origin),
+
+        nullptr);
+
+    shake->setTag(kMotionTag);
+
+    node->runAction(shake);
 }
