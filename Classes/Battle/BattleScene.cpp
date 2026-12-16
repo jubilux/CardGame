@@ -16,6 +16,7 @@
 #include <new>
 #include <utility>
 #include <string>
+#include <cmath>
 
 USING_NS_CC;
 
@@ -228,6 +229,8 @@ void BattleScene::RefreshFromSnapshot()
 {
     CancelDrag();
 
+    CollectBattleEvents();
+
     snapshot_ = battle_.GetSnapshot();
 
     if (snapshot_.active_player_id > 0)
@@ -296,134 +299,345 @@ void BattleScene::RefreshFromSnapshot()
 
 void BattleScene::RefreshPlayers()
 {
-    player_area_->removeAllChildren();
-    player_bounds_.clear();
+    bool rebuild =
+        player_views_.size() !=
+        snapshot_.players.size();
 
-    const bool two_players =
-        snapshot_.players.size() == 2;
+    // 检查玩家数量、身份以及角色是否发生变化
+    if (!rebuild)
+    {
+        for (std::size_t i = 0;
+            i < snapshot_.players.size();
+            ++i)
+        {
+            const auto& player =
+                snapshot_.players[i];
 
+            if (player_views_[i].id != player.id ||
+                player_views_[i].character_id !=
+                player.character_id)
+            {
+                rebuild = true;
+                break;
+            }
+        }
+    }
+
+    // 仅在必要时重新创建玩家节点
+    if (rebuild)
+    {
+        player_views_.clear();
+
+        player_area_->removeAllChildren();
+
+        player_bounds_.clear();
+
+        player_views_.resize(
+            snapshot_.players.size());
+
+        const bool two_players =
+            snapshot_.players.size() == 2;
+
+        for (std::size_t i = 0;
+            i < snapshot_.players.size();
+            ++i)
+        {
+            const auto& player =
+                snapshot_.players[i];
+
+            const float x = 225.0f;
+
+            const float y = two_players
+                ? 515.0f -
+                static_cast<float>(i) * 130.0f
+                : 450.0f;
+
+            CreatePlayerView(
+                player_views_[i],
+                player,
+                Vec2(x, y));
+
+            // 保存拖拽援护牌时的目标区域
+            player_bounds_.emplace_back(
+                x - 190.0f,
+                y - 56.0f,
+                380.0f,
+                112.0f);
+        }
+    }
+
+    // 正常刷新只更新数据
     for (std::size_t i = 0;
         i < snapshot_.players.size();
         ++i)
     {
-        const auto& player = snapshot_.players[i];
-
-        const float x = 225.0f;
-
-        const float y = two_players
-            ? 515.0f - static_cast<float>(i) * 130.0f
-            : 450.0f;
-
-        const bool targetable =
-            selected_card_id_ != 0 &&
-            IsValidTarget(player.id);
-
-        player_bounds_.emplace_back(x - 190, y - 56, 380, 112);
-        auto panel = LayerColor::create(
-            targetable
-            ? Color4B(35, 95, 90, 230)
-            : Color4B(22, 39, 59, 215),
-            380,
-            112);
-
-        panel->setPosition(x - 190, y - 56);
-
-        player_area_->addChild(panel);
-
-        auto border = DrawNode::create();
-
-        border->drawRect(
-            Vec2(x - 190, y - 56),
-            Vec2(x + 190, y + 56),
-            targetable
-            ? Color4F(0.3f, 1.0f, 0.65f, 1.0f)
-            : Color4F(0.4f, 0.55f, 0.7f, 0.8f));
-
-        player_area_->addChild(border, 1);
-
-        auto role = Character::Create(
-            player.character_id);
-
-        std::string name =
-            "P" +
-            std::to_string(player.id) +
-            "  " +
-            role->Name();
-
-        if (player.id == local_player_id_)
-        {
-            name += "（自己）";
-        }
-
-        if (player.hp <= 0)
-        {
-            name += "  已阵亡";
-        }
-
-        auto name_label = ui_helper::CreateLabel(
-            name,
-            21,
-            Color4B(245, 225, 180, 255));
-
-        name_label->setPosition(x, y + 34);
-
-        player_area_->addChild(name_label, 2);
-
-        const float hp_ratio =
-            player.max_hp > 0
-            ? std::clamp(
-                static_cast<float>(player.hp) /
-                player.max_hp,
-                0.0f,
-                1.0f)
-            : 0.0f;
-
-        auto hp_bar = DrawNode::create();
-
-        hp_bar->drawSolidRect(
-            Vec2(x - 155, y - 5),
-            Vec2(x + 155, y + 15),
-            Color4F(0.12f, 0.15f, 0.19f, 1.0f));
-
-        if (hp_ratio > 0.0f)
-        {
-            hp_bar->drawSolidRect(
-                Vec2(x - 155, y - 5),
-                Vec2(x - 155 + 310 * hp_ratio,
-                    y + 15),
-                Color4F(0.25f, 0.67f, 0.43f, 1.0f));
-        }
-
-        player_area_->addChild(hp_bar, 2);
-
-        auto hp_label = ui_helper::CreateLabel(
-            std::to_string(player.hp) +
-            " / " +
-            std::to_string(player.max_hp),
-            16,
-            Color4B::WHITE);
-
-        hp_label->setPosition(x, y + 5);
-
-        player_area_->addChild(hp_label, 3);
-
-        std::string status =
-            "护盾 " +
-            std::to_string(player.block) +
-            "    中毒 " +
-            std::to_string(player.poison) +
-            "    能量 " +
-            std::to_string(player.energy);
-
-        auto status_label = ui_helper::CreateLabel(
-            status,
-            17,
-            Color4B(190, 220, 240, 255));
-
-        status_label->setPosition(x, y - 27);
-
-        player_area_->addChild(status_label, 2);
+        UpdatePlayerView(
+            player_views_[i],
+            snapshot_.players[i]);
     }
+}
+
+void BattleScene::CreatePlayerView(
+    PlayerView& view,
+    const PlayerSnapshot& player,
+    const Vec2& position)
+{
+    view.id = player.id;
+
+    view.character_id = player.character_id;
+
+    auto role = Character::Create(
+        player.character_id);
+
+    view.character_name = role->Name();
+
+    // 创建玩家根节点
+    view.root = Node::create();
+
+    view.root->setPosition(position);
+
+    player_area_->addChild(view.root);
+
+    // 创建背景面板
+    view.panel = LayerColor::create(
+        Color4B(22, 39, 59, 215),
+        380,
+        112);
+
+    view.panel->setPosition(-190, -56);
+
+    view.root->addChild(view.panel);
+
+    // 创建边框
+    view.border = DrawNode::create();
+
+    view.border->drawRect(
+        Vec2(-190, -56),
+        Vec2(190, 56),
+        Color4F(0.4f, 0.55f, 0.7f, 0.8f));
+
+    view.root->addChild(view.border, 1);
+
+    // 玩家名称
+    view.name_label = ui_helper::CreateLabel(
+        "",
+        21,
+        Color4B(245, 225, 180, 255));
+
+    view.name_label->setPosition(0, 34);
+
+    view.root->addChild(view.name_label, 2);
+
+    // 血条背景
+    view.hp_background = DrawNode::create();
+
+    view.hp_background->drawSolidRect(
+        Vec2(-155, -5),
+        Vec2(155, 15),
+        Color4F(0.12f, 0.15f, 0.19f, 1.0f));
+
+    view.root->addChild(view.hp_background, 2);
+
+    // 血条前景
+    view.hp_fill = DrawNode::create();
+
+    view.hp_fill->setPosition(-155, -5);
+
+    view.hp_fill->drawSolidRect(
+        Vec2(0, 0),
+        Vec2(310, 20),
+        Color4F(0.25f, 0.67f, 0.43f, 1.0f));
+
+    view.root->addChild(view.hp_fill, 3);
+
+    // 生命值文字
+    view.hp_label = ui_helper::CreateLabel(
+        "",
+        16,
+        Color4B::WHITE);
+
+    view.hp_label->setPosition(0, 5);
+
+    view.root->addChild(view.hp_label, 4);
+
+    // 状态文字
+    view.status_label = ui_helper::CreateLabel(
+        "",
+        17,
+        Color4B(190, 220, 240, 255));
+
+    view.status_label->setPosition(0, -27);
+
+    view.root->addChild(view.status_label, 2);
+}
+
+void BattleScene::UpdatePlayerView(
+    PlayerView& view,
+    const PlayerSnapshot& player)
+{
+    // 更新玩家名称
+    std::string name =
+        "P" +
+        std::to_string(player.id) +
+        "  " +
+        view.character_name;
+
+    if (player.id == local_player_id_)
+    {
+        name += "（自己）";
+    }
+
+    if (player.hp <= 0)
+    {
+        name += "  已阵亡";
+    }
+
+    if (view.name_label->getString() != name)
+    {
+        view.name_label->setString(name);
+    }
+
+    // 更新玩家状态
+    const std::string status =
+        "护盾 " +
+        std::to_string(player.block) +
+        "    中毒 " +
+        std::to_string(player.poison) +
+        "    能量 " +
+        std::to_string(player.energy);
+
+    if (view.status_label->getString() != status)
+    {
+        view.status_label->setString(status);
+    }
+
+    // 阵亡状态
+    if (player.hp <= 0)
+    {
+        view.panel->setColor(
+            Color3B(40, 40, 45));
+
+        view.name_label->setColor(
+            Color3B(150, 150, 150));
+
+        view.status_label->setColor(
+            Color3B(140, 140, 140));
+    }
+    else
+    {
+        view.panel->setColor(
+            Color3B(22, 39, 59));
+
+        view.name_label->setColor(
+            Color3B(245, 225, 180));
+
+        view.status_label->setColor(
+            Color3B(190, 220, 240));
+    }
+
+    // 更新生命值
+    UpdatePlayerHp(view, player);
+}
+
+void BattleScene::UpdatePlayerHp(
+    PlayerView& view,
+    const PlayerSnapshot& player)
+{
+    constexpr int kHpAnimationTag = 1001;
+
+    constexpr float kHpAnimationDuration = 0.25f;
+
+    const float hp_ratio =
+        player.max_hp > 0
+        ? std::clamp(
+            static_cast<float>(player.hp) /
+            player.max_hp,
+            0.0f,
+            1.0f)
+        : 0.0f;
+
+    // 更新生命值文字
+    const std::string hp_text =
+        std::to_string(player.hp) +
+        " / " +
+        std::to_string(player.max_hp);
+
+    if (view.hp_label->getString() != hp_text)
+    {
+        view.hp_label->setString(hp_text);
+    }
+
+    // 首次创建时直接显示正确血量
+    if (view.last_hp_ratio < 0.0f)
+    {
+        view.hp_fill->setScaleX(hp_ratio);
+        view.last_hp_ratio = hp_ratio;
+    }
+    // 血量变化时播放过渡动画
+    else if (std::abs(
+        view.last_hp_ratio - hp_ratio) > 0.0001f)
+    {
+        view.hp_fill->stopActionByTag(
+            kHpAnimationTag);
+
+        auto scale = ScaleTo::create(
+            kHpAnimationDuration,
+            hp_ratio,
+            1.0f);
+
+        auto animation = EaseSineOut::create(scale);
+
+        animation->setTag(kHpAnimationTag);
+
+        view.hp_fill->runAction(animation);
+
+        view.last_hp_ratio = hp_ratio;
+    }
+
+    // 根据剩余生命调整血条颜色
+    view.hp_fill->clear();
+
+    Color4F hp_color;
+
+    if (hp_ratio > 0.5f)
+    {
+        hp_color = Color4F(
+            0.25f, 0.75f, 0.43f, 1.0f);
+    }
+    else if (hp_ratio > 0.25f)
+    {
+        hp_color = Color4F(
+            0.95f, 0.68f, 0.20f, 1.0f);
+    }
+    else
+    {
+        hp_color = Color4F(
+            0.90f, 0.22f, 0.22f, 1.0f);
+    }
+
+    view.hp_fill->drawSolidRect(
+        Vec2(0, 0),
+        Vec2(310, 20),
+        hp_color);
+}
+
+BattleScene::PlayerView*
+BattleScene::FindPlayerView(PlayerId id)
+{
+    auto it = std::find_if(
+        player_views_.begin(),
+        player_views_.end(),
+        [id](const PlayerView& view)
+        {
+            return view.id == id;
+        });
+
+    if (it == player_views_.end())
+    {
+        return nullptr;
+    }
+
+    return &(*it);
 }
 
 void BattleScene::RefreshEnemies()
@@ -696,18 +910,35 @@ void BattleScene::OnRestart()
                 ui_helper::ShowToast(this, result.message, true);
                 return;
             }
+            ClearBattleEvents();
+
             selected_card_id_ = 0;
+
+            played_card_id_ = 0;
+
             victory_effect_played_ = false;
+
             RefreshFromSnapshot();
         });
 }
 
-void BattleScene::update(float)
+void BattleScene::update(float dt)
 {
-    if (!played_card_id_) return;
-    const auto id = std::exchange(played_card_id_, 0);
-    hand_layer_->NotifyPlayResult(id, true);
-    RefreshFromSnapshot();
+    // 处理成功出牌后的手牌动画
+    if (played_card_id_ != 0)
+    {
+        const auto id =
+            std::exchange(played_card_id_, 0);
+
+        hand_layer_->NotifyPlayResult(
+            id,
+            true);
+
+        RefreshFromSnapshot();
+    }
+
+    // 每帧更新战斗事件队列
+    UpdateBattleEvents(dt);
 }
 
 void BattleScene::BindDrag()
@@ -984,6 +1215,9 @@ void BattleScene::CancelDrag()
 void BattleScene::onExit()
 {
     CancelDrag();
+
+    ClearBattleEvents();
+
     Scene::onExit();
 }
 void BattleScene::SetSoloCallbacks(
@@ -995,4 +1229,145 @@ void BattleScene::SetSoloCallbacks(
 
     continue_button_->setVisible(
         finish_ && snapshot_.IsFinished());
+}
+
+void BattleScene::CollectBattleEvents()
+{
+    auto events = battle_.TakeEvents();
+
+    for (auto& event : events)
+    {
+        event_queue_.push_back(
+            std::move(event));
+    }
+}
+
+void BattleScene::ClearBattleEvents()
+{
+    event_queue_.clear();
+
+    event_wait_time_ = 0.0f;
+}
+
+void BattleScene::UpdateBattleEvents(float dt)
+{
+    if (event_wait_time_ > 0.0f)
+    {
+        event_wait_time_ -= dt;
+
+        if (event_wait_time_ > 0.0f)
+        {
+            return;
+        }
+
+        event_wait_time_ = 0.0f;
+    }
+
+    while (!event_queue_.empty())
+    {
+        const BattleEvent event =
+            event_queue_.front();
+
+        event_queue_.pop_front();
+
+        event_wait_time_ =
+            PlayBattleEvent(event);
+
+        // 需要等待动画结束时暂停处理
+        if (event_wait_time_ > 0.0f)
+        {
+            break;
+        }
+    }
+}
+
+float BattleScene::PlayBattleEvent(
+    const BattleEvent& event)
+{
+    const char* event_name = "Unknown";
+
+    switch (event.type)
+    {
+        case BattleEventType::CardPlayed:
+            event_name = "CardPlayed";
+            break;
+
+        case BattleEventType::Damage:
+            event_name = "Damage";
+            break;
+
+        case BattleEventType::BlockAbsorbed:
+            event_name = "BlockAbsorbed";
+            break;
+
+        case BattleEventType::GainBlock:
+            event_name = "GainBlock";
+            break;
+
+        case BattleEventType::ApplyPoison:
+            event_name = "ApplyPoison";
+            break;
+
+        case BattleEventType::PoisonDamage:
+            event_name = "PoisonDamage";
+            break;
+
+        case BattleEventType::ConsumePoison:
+            event_name = "ConsumePoison";
+            break;
+
+        case BattleEventType::DrawCard:
+            event_name = "DrawCard";
+            break;
+
+        case BattleEventType::DiscardCard:
+            event_name = "DiscardCard";
+            break;
+
+        case BattleEventType::GainEnergy:
+            event_name = "GainEnergy";
+            break;
+
+        case BattleEventType::EnemyAction:
+            event_name = "EnemyAction";
+            break;
+
+        case BattleEventType::EntityDeath:
+            event_name = "EntityDeath";
+            break;
+
+        case BattleEventType::BossEnrage:
+            event_name = "BossEnrage";
+            break;
+
+        case BattleEventType::PlayerTurnStart:
+            event_name = "PlayerTurnStart";
+            break;
+
+        case BattleEventType::PlayerTurnEnd:
+            event_name = "PlayerTurnEnd";
+            break;
+
+        case BattleEventType::EnemyTurnStart:
+            event_name = "EnemyTurnStart";
+            break;
+
+        case BattleEventType::Victory:
+            event_name = "Victory";
+            break;
+
+        case BattleEventType::Defeat:
+            event_name = "Defeat";
+            break;
+    }
+
+    CCLOG(
+        "[BattleEvent] %s | source=%d | target=%d | value=%d | card=%d",
+        event_name,
+        event.source_id,
+        event.target_id,
+        event.value,
+        event.card_id);
+
+    return 0.0f;
 }

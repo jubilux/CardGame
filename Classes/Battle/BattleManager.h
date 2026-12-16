@@ -13,9 +13,43 @@
 #include<memory>
 #include<random>
 #include<vector>
-// 阶段 0 空壳：只冻结公开命令入口与私有继承关系。
-// 11 个 IBattleEffects 的 override 声明 + 全部实现见阶段 1 的 BattleManager.cpp。
-// 注意：阶段 0 该类仍为抽象类（不可实例化），这是刻意的，防止提前误用。
+
+// 战斗事件类型
+enum class BattleEventType
+{
+    CardPlayed,         // 打出卡牌
+    Damage,             // 实际生命伤害
+    BlockAbsorbed,      // 护盾抵消伤害
+    GainBlock,          // 获得护盾
+    ApplyPoison,        // 施加中毒
+    PoisonDamage,       // 中毒伤害
+    ConsumePoison,      // 消耗中毒
+    DrawCard,           // 抽牌
+    DiscardCard,        // 弃牌
+    GainEnergy,         // 获得能量
+    EnemyAction,        // 敌人行动
+    EntityDeath,        // 角色或敌人死亡
+    BossEnrage,         // 首领狂暴
+    PlayerTurnStart,    // 玩家回合开始
+    PlayerTurnEnd,      // 玩家回合结束
+    EnemyTurnStart,     // 敌方回合开始
+    Victory,            // 战斗胜利
+    Defeat              // 战斗失败
+};
+
+// 单次战斗事件
+struct BattleEvent
+{
+    BattleEventType type = BattleEventType::Damage;
+
+    EntityId source_id = 0;
+
+    EntityId target_id = 0;
+
+    int value = 0;
+
+    CardId card_id = 0;
+};
 
 class BattleManager : private IBattleEffects
 {
@@ -25,7 +59,24 @@ public:
     ActionResult SubmitEndTurn(PlayerId player_id);
     BattleSnapshot GetSnapshot() const;
     bool IsFinished() const;
+    // 取出当前已经产生的全部战斗事件
+    std::vector<BattleEvent> TakeEvents();
 private:
+    // 尚未被界面取走的战斗事件
+    std::vector<BattleEvent> events_;
+
+    // 记录战斗事件
+    void EmitEvent(
+        BattleEventType type,
+        EntityId source = 0,
+        EntityId target = 0,
+        int value = 0,
+        CardId card_id = 0);
+
+    // 处理具有事件记录的中毒结算
+    void TickPoisonWithEvent(
+        EntityId id,
+        Vitals& target);
     struct Loadout
     {
         Deck deck;
