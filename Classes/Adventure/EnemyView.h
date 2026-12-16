@@ -38,6 +38,15 @@ class EnemyView : public cocos2d::Node {
 
   EnemyId GetEnemyId() const { return enemy_id_; }
 
+  // 获取敌人立绘动作节点
+  cocos2d::Node* GetArtNode() const
+  {
+      return motion_node_;
+  }
+
+  // 播放死亡动画
+  void PlayDeathAnimation();
+
  private:
   void RebuildVisuals(const EnemySnapshot& enemy, bool targetable);
 
@@ -47,6 +56,11 @@ class EnemyView : public cocos2d::Node {
   cocos2d::DrawNode* card_draw_ = nullptr;
   cocos2d::DrawNode* hp_draw_ = nullptr;
   cocos2d::Node* art_container_ = nullptr;
+  // 独立动作节点，避免攻击动画与呼吸动画冲突
+  cocos2d::Node* motion_node_ = nullptr;
+
+  // 是否正在播放死亡动画
+  bool dying_ = false;
   cocos2d::Label* name_label_ = nullptr;
   cocos2d::Label* enrage_label_ = nullptr;
   cocos2d::Label* hp_label_ = nullptr;

@@ -32,6 +32,7 @@ public:
 
 private:
     // 单个玩家的界面节点
+    // 单个玩家的战斗视图
     struct PlayerView
     {
         PlayerId id = 0;
@@ -43,11 +44,13 @@ private:
         // 玩家整体节点
         cocos2d::Node* root = nullptr;
 
-        // 背景面板
-        cocos2d::LayerColor* panel = nullptr;
+        // 玩家立绘动作节点
+        cocos2d::Node* motion_node = nullptr;
+        // 角色立绘
+        cocos2d::Sprite* portrait = nullptr;
 
-        // 面板边框
-        cocos2d::DrawNode* border = nullptr;
+        // 角色地面阴影
+        cocos2d::DrawNode* shadow = nullptr;
 
         // 玩家姓名
         cocos2d::Label* name_label = nullptr;
@@ -58,15 +61,28 @@ private:
         // 血条前景
         cocos2d::DrawNode* hp_fill = nullptr;
 
+        // 血条边框
+        cocos2d::DrawNode* hp_border = nullptr;
+
         // 生命值文字
         cocos2d::Label* hp_label = nullptr;
 
-        // 护盾、中毒、能量文字
+        // 状态文字
         cocos2d::Label* status_label = nullptr;
+
+        // 角色原始位置
+        cocos2d::Vec2 home_position;
+
+        // 角色原始缩放比例
+        float base_scale = 1.0f;
+
+        // 血条宽度
+        float hp_width = 210.0f;
 
         // 上一次生命比例
         float last_hp_ratio = -1.0f;
     };
+
     bool InitWithSetup(const BattleSetup& setup);
 
     void CreateBackground();
@@ -156,6 +172,8 @@ private:
 
     cocos2d::Node* player_area_ = nullptr;
     cocos2d::Node* enemy_area_ = nullptr;
+    // 战斗数值飘字层
+    cocos2d::Node* floating_layer_ = nullptr;
 
     cocos2d::Label* hint_label_ = nullptr;
 
@@ -177,4 +195,46 @@ private:
 
     // 清空事件播放队列
     void ClearBattleEvents();
+    // 查找敌人视图
+    EnemyView* FindEnemyView(EntityId id);
+
+    // 获取角色或敌人的动作节点
+    cocos2d::Node* GetEntityArt(EntityId id);
+
+    // 获取伤害飘字显示位置
+    cocos2d::Vec2 GetEntityEffectPosition(EntityId id);
+
+    // 攻击突进动画
+    void PlayAttackAnimation(EntityId id);
+
+    // 受击震动动画
+    void PlayHitAnimation(EntityId id);
+
+    // 战斗飘字
+    void ShowFloatingText(
+        EntityId id,
+        const std::string& text,
+        const cocos2d::Color4B& color,
+        float fontSize = 28.0f);
+
+    // 当前是否正在播放战斗事件
+    bool IsPlayingBattleEvents() const;
+    // 获取玩家或敌人在战斗场景中的位置
+    bool GetEntityPosition(
+        EntityId id,
+        cocos2d::Vec2& position);
+
+    // 创建数值飘字
+    void ShowFloatingText(
+        EntityId target_id,
+        const std::string& text,
+        const cocos2d::Color4B& color,
+        float font_size = 26.0f);
+
+    // 根据战斗事件播放数值反馈
+    void PlayFloatingEffect(
+        const BattleEvent& event);
+
+    // 清除所有飘字
+    void ClearFloatingTexts();
 };

@@ -66,54 +66,82 @@ bool BattleScene::InitWithSetup(const BattleSetup& setup)
 
 void BattleScene::CreateBackground()
 {
-    auto background = LayerGradient::create(
+    // 默认背景，防止图片加载失败
+    auto* fallback = LayerGradient::create(
         Color4B(29, 49, 70, 255),
         Color4B(10, 17, 29, 255));
 
-    background->setContentSize(Size(1280, 720));
+    fallback->setContentSize(
+        Size(1280, 720));
 
-    addChild(background, -10);
+    addChild(fallback, -20);
 
-    auto hand_background = LayerColor::create(
-        Color4B(9, 17, 29, 210),
+    // 战斗背景图片
+    const std::string path =
+        "res/backgrounds/harbor.png";
+
+    if (FileUtils::getInstance()
+        ->isFileExist(path))
+    {
+        auto* background =
+            Sprite::create(path);
+
+        if (background)
+        {
+            const auto size =
+                background->getContentSize();
+
+            if (size.width > 0 &&
+                size.height > 0)
+            {
+                const float scale_x =
+                    1280.0f / size.width;
+
+                const float scale_y =
+                    720.0f / size.height;
+
+                background->setScale(
+                    std::max(scale_x, scale_y));
+
+                background->setAnchorPoint(
+                    Vec2(0.5f, 0.5f));
+
+                background->setPosition(
+                    Vec2(640, 360));
+
+                addChild(background, -15);
+            }
+        }
+    }
+    else
+    {
+        CCLOG(
+            "Battle background not found: %s",
+            path.c_str());
+    }
+
+    // 轻微压暗整体背景，突出角色
+    auto* mask = LayerColor::create(
+        Color4B(5, 12, 25, 28),
         1280,
-        220);
+        720);
 
-    addChild(hand_background, -5);
+    addChild(mask, -10);
 
-    auto separator = DrawNode::create();
+    // 手牌区域渐变阴影
+    auto* hand_shadow =
+        LayerGradient::create(
+            Color4B(3, 8, 18, 235),
+            Color4B(3, 8, 18, 0),
+            Vec2(0, 1));
 
-    separator->drawSegment(
-        Vec2(0, 220),
-        Vec2(1280, 220),
-        1.5f,
-        Color4F(0.72f, 0.58f, 0.32f, 1.0f));
+    hand_shadow->setContentSize(
+        Size(1280, 270));
 
-    separator->drawSegment(
-        Vec2(460, 275),
-        Vec2(460, 585),
-        1.0f,
-        Color4F(0.45f, 0.55f, 0.65f, 0.5f));
+    hand_shadow->setPosition(
+        Vec2::ZERO);
 
-    addChild(separator, -4);
-
-    auto player_title = ui_helper::CreateLabel(
-        "我方阵营",
-        22,
-        Color4B(170, 220, 255, 255));
-
-    player_title->setPosition(225, 599);
-
-    addChild(player_title);
-
-    auto enemy_title = ui_helper::CreateLabel(
-        "敌方阵营",
-        22,
-        Color4B(255, 170, 145, 255));
-
-    enemy_title->setPosition(855, 599);
-
-    addChild(enemy_title);
+    addChild(hand_shadow, -5);
 }
 
 bool BattleScene::CreateBattleAreas()
@@ -160,7 +188,7 @@ bool BattleScene::CreateBattleAreas()
 
     // 设置遗物栏位置
     relic_layer_->setPosition(
-        Vec2(30, 270));
+        Vec2(25, 570));
 
     // 遗物说明框需要显示在手牌上方
     addChild(relic_layer_, 9);
@@ -190,11 +218,35 @@ bool BattleScene::CreateBattleAreas()
 
     hint_label_->setPosition(640, 244);
 
+    hint_label_->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(2, -2),
+        1);
+
+    hint_label_->enableOutline(
+        Color4B(5, 12, 20, 230),
+        1);
+
     addChild(hint_label_, 5);
 
     aim_ = DrawNode::create();
+
     addChild(aim_, 8);
+
+    // 创建战斗数值飘字层
+    floating_layer_ = Node::create();
+
+    if (!floating_layer_)
+    {
+        return false;
+    }
+
+    floating_layer_->setPosition(Vec2::ZERO);
+
+    addChild(floating_layer_, 7);
+
     BindDrag();
+
     return true;
 }
 
@@ -303,7 +355,6 @@ void BattleScene::RefreshPlayers()
         player_views_.size() !=
         snapshot_.players.size();
 
-    // 检查玩家数量、身份以及角色是否发生变化
     if (!rebuild)
     {
         for (std::size_t i = 0;
@@ -323,7 +374,6 @@ void BattleScene::RefreshPlayers()
         }
     }
 
-    // 仅在必要时重新创建玩家节点
     if (rebuild)
     {
         player_views_.clear();
@@ -345,28 +395,31 @@ void BattleScene::RefreshPlayers()
             const auto& player =
                 snapshot_.players[i];
 
-            const float x = 225.0f;
+            // 单人模式与双人模式的角色位置
+            const float x = two_players
+                ? 125.0f +
+                static_cast<float>(i) * 230.0f
+                : 260.0f;
 
-            const float y = two_players
-                ? 515.0f -
-                static_cast<float>(i) * 130.0f
-                : 450.0f;
+            const float y = 420.0f;
 
             CreatePlayerView(
                 player_views_[i],
                 player,
                 Vec2(x, y));
 
-            // 保存拖拽援护牌时的目标区域
+            // 拖拽援护牌使用的目标范围
+            const float hit_width =
+                two_players ? 200.0f : 235.0f;
+
             player_bounds_.emplace_back(
-                x - 190.0f,
-                y - 56.0f,
-                380.0f,
-                112.0f);
+                x - hit_width * 0.5f,
+                y - 130.0f,
+                hit_width,
+                260.0f);
         }
     }
 
-    // 正常刷新只更新数据
     for (std::size_t i = 0;
         i < snapshot_.players.size();
         ++i)
@@ -384,112 +437,320 @@ void BattleScene::CreatePlayerView(
 {
     view.id = player.id;
 
-    view.character_id = player.character_id;
+    view.character_id =
+        player.character_id;
 
     auto role = Character::Create(
         player.character_id);
 
     view.character_name = role->Name();
 
-    // 创建玩家根节点
+    view.home_position = position;
+
+    const bool two_players =
+        snapshot_.players.size() == 2;
+
+    view.hp_width =
+        two_players ? 185.0f : 220.0f;
+
+    // 创建角色根节点
     view.root = Node::create();
 
     view.root->setPosition(position);
 
     player_area_->addChild(view.root);
+    // 独立的玩家动作节点
+    view.motion_node = Node::create();
 
-    // 创建背景面板
-    view.panel = LayerColor::create(
-        Color4B(22, 39, 59, 215),
-        380,
-        112);
+    view.motion_node->setPosition(Vec2::ZERO);
 
-    view.panel->setPosition(-190, -56);
+    view.motion_node->setCascadeOpacityEnabled(true);
+    view.motion_node->setCascadeColorEnabled(true);
 
-    view.root->addChild(view.panel);
+    view.root->addChild(view.motion_node, 2);
+    // ============================
+    // 1. 创建地面阴影
+    // ============================
 
-    // 创建边框
-    view.border = DrawNode::create();
+    view.shadow = DrawNode::create();
 
-    view.border->drawRect(
-        Vec2(-190, -56),
-        Vec2(190, 56),
-        Color4F(0.4f, 0.55f, 0.7f, 0.8f));
+    view.shadow->drawSolidCircle(
+        Vec2::ZERO,
+        72.0f,
+        0.0f,
+        48,
+        Color4F(0, 0, 0, 0.40f));
 
-    view.root->addChild(view.border, 1);
+    view.shadow->setScaleX(
+        two_players ? 0.9f : 1.2f);
 
-    // 玩家名称
-    view.name_label = ui_helper::CreateLabel(
-        "",
-        21,
-        Color4B(245, 225, 180, 255));
+    view.shadow->setScaleY(0.18f);
 
-    view.name_label->setPosition(0, 34);
+    view.shadow->setPosition(
+        Vec2(0, -121));
 
-    view.root->addChild(view.name_label, 2);
+    view.root->addChild(
+        view.shadow,
+        0);
 
-    // 血条背景
-    view.hp_background = DrawNode::create();
+    // ============================
+    // 2. 加载角色立绘
+    // ============================
+
+    const std::string filename =
+        player.character_id == 1
+        ? "warrior.png"
+        : "alchemist.png";
+
+    std::string path =
+        "res/characters/" + filename;
+
+    // 未找到战斗立绘时尝试菜单立绘
+    if (!FileUtils::getInstance()
+        ->isFileExist(path))
+    {
+        path = "ui/menu/" + filename;
+    }
+
+    if (FileUtils::getInstance()
+        ->isFileExist(path))
+    {
+        view.portrait =
+            Sprite::create(path);
+    }
+
+    if (view.portrait)
+    {
+        const auto size =
+            view.portrait->getContentSize();
+
+        const float max_width =
+            two_players ? 185.0f : 235.0f;
+
+        const float max_height = 245.0f;
+
+        view.base_scale = std::min(
+            max_width / size.width,
+            max_height / size.height);
+
+        // 以脚底为缩放中心
+        view.portrait->setAnchorPoint(
+            Vec2(0.5f, 0.0f));
+
+        view.portrait->setPosition(
+            Vec2(0, -122));
+
+        view.portrait->setScale(
+            view.base_scale);
+
+        // 让角色朝向右侧敌人
+        view.portrait->setFlippedX(true);
+
+        view.root->addChild(
+            view.portrait,
+            1);
+
+        // 轻微待机呼吸动画
+        auto* breathe_in =
+            EaseSineInOut::create(
+                ScaleTo::create(
+                    1.6f,
+                    view.base_scale * 1.008f,
+                    view.base_scale * 1.018f));
+
+        auto* breathe_out =
+            EaseSineInOut::create(
+                ScaleTo::create(
+                    1.6f,
+                    view.base_scale,
+                    view.base_scale));
+
+        auto* breathe =
+            RepeatForever::create(
+                Sequence::create(
+                    breathe_in,
+                    breathe_out,
+                    nullptr));
+
+        breathe->setTag(2001);
+
+        view.portrait->runAction(breathe);
+    }
+    else
+    {
+        // 图片缺失时使用临时占位
+        auto* placeholder =
+            DrawNode::create();
+
+        placeholder->drawSolidCircle(
+            Vec2::ZERO,
+            55.0f,
+            0.0f,
+            40,
+            Color4F(
+                0.25f,
+                0.55f,
+                0.75f,
+                0.95f));
+
+        placeholder->setPosition(0, -50);
+
+        view.root->addChild(
+            placeholder,
+            1);
+
+        CCLOG(
+            "Character image not found: %s",
+            path.c_str());
+    }
+
+    // ============================
+    // 3. 角色名称
+    // ============================
+
+    view.name_label =
+        ui_helper::CreateLabel(
+            "",
+            19,
+            Color4B(255, 226, 166, 255));
+
+    view.name_label->setPosition(
+        Vec2(0, 136));
+
+    view.name_label->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(2, -2),
+        1);
+
+    view.root->addChild(
+        view.name_label,
+        3);
+
+    // ============================
+    // 4. 血条背景
+    // ============================
+
+    const float half_width =
+        view.hp_width * 0.5f;
+
+    view.hp_background =
+        DrawNode::create();
 
     view.hp_background->drawSolidRect(
-        Vec2(-155, -5),
-        Vec2(155, 15),
-        Color4F(0.12f, 0.15f, 0.19f, 1.0f));
+        Vec2(-half_width - 3, -155),
+        Vec2(half_width + 3, -131),
+        Color4F(
+            0.025f,
+            0.055f,
+            0.075f,
+            0.95f));
 
-    view.root->addChild(view.hp_background, 2);
+    view.root->addChild(
+        view.hp_background,
+        2);
 
-    // 血条前景
+    // ============================
+    // 5. 血条前景
+    // ============================
+
     view.hp_fill = DrawNode::create();
 
-    view.hp_fill->setPosition(-155, -5);
+    view.hp_fill->setPosition(
+        Vec2(-half_width, -152));
 
-    view.hp_fill->drawSolidRect(
-        Vec2(0, 0),
-        Vec2(310, 20),
-        Color4F(0.25f, 0.67f, 0.43f, 1.0f));
+    view.root->addChild(
+        view.hp_fill,
+        3);
 
-    view.root->addChild(view.hp_fill, 3);
+    // ============================
+    // 6. 金色血条边框
+    // ============================
 
-    // 生命值文字
-    view.hp_label = ui_helper::CreateLabel(
-        "",
-        16,
-        Color4B::WHITE);
+    view.hp_border = DrawNode::create();
 
-    view.hp_label->setPosition(0, 5);
+    view.hp_border->drawRect(
+        Vec2(-half_width - 3, -155),
+        Vec2(half_width + 3, -131),
+        Color4F(
+            0.78f,
+            0.65f,
+            0.39f,
+            0.95f));
 
-    view.root->addChild(view.hp_label, 4);
+    view.root->addChild(
+        view.hp_border,
+        4);
 
-    // 状态文字
-    view.status_label = ui_helper::CreateLabel(
-        "",
-        17,
-        Color4B(190, 220, 240, 255));
+    // ============================
+    // 7. 生命值文字
+    // ============================
 
-    view.status_label->setPosition(0, -27);
+    view.hp_label =
+        ui_helper::CreateLabel(
+            "",
+            16,
+            Color4B::WHITE);
 
-    view.root->addChild(view.status_label, 2);
+    view.hp_label->setPosition(
+        Vec2(0, -143));
+
+    view.hp_label->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(1, -1),
+        1);
+
+    view.root->addChild(
+        view.hp_label,
+        5);
+
+    // ============================
+    // 8. 状态文字
+    // ============================
+
+    view.status_label =
+        ui_helper::CreateLabel(
+            "",
+            16,
+            Color4B(210, 235, 255, 255));
+
+    view.status_label->setPosition(
+        Vec2(0, -173));
+
+    view.status_label->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(1, -1),
+        1);
+
+    view.root->addChild(
+        view.status_label,
+        5);
 }
 
 void BattleScene::UpdatePlayerView(
     PlayerView& view,
     const PlayerSnapshot& player)
 {
-    // 更新玩家名称
+    const bool dead = player.hp <= 0;
+
+    const bool two_players =
+        snapshot_.players.size() == 2;
+
+    // 更新玩家姓名
     std::string name =
-        "P" +
-        std::to_string(player.id) +
-        "  " +
         view.character_name;
 
-    if (player.id == local_player_id_)
+    if (two_players)
     {
-        name += "（自己）";
+        name =
+            "P" +
+            std::to_string(player.id) +
+            "  " +
+            view.character_name;
     }
 
-    if (player.hp <= 0)
+    if (dead)
     {
-        name += "  已阵亡";
+        name += "（阵亡）";
     }
 
     if (view.name_label->getString() != name)
@@ -497,45 +758,103 @@ void BattleScene::UpdatePlayerView(
         view.name_label->setString(name);
     }
 
-    // 更新玩家状态
-    const std::string status =
-        "护盾 " +
-        std::to_string(player.block) +
-        "    中毒 " +
-        std::to_string(player.poison) +
-        "    能量 " +
-        std::to_string(player.energy);
+    // 更新护盾和中毒状态
+    std::string status;
+
+    if (player.block > 0)
+    {
+        status +=
+            "护盾 " +
+            std::to_string(player.block);
+    }
+
+    if (player.poison > 0)
+    {
+        if (!status.empty())
+        {
+            status += "    ";
+        }
+
+        status +=
+            "中毒 " +
+            std::to_string(player.poison);
+    }
 
     if (view.status_label->getString() != status)
     {
         view.status_label->setString(status);
     }
 
-    // 阵亡状态
-    if (player.hp <= 0)
-    {
-        view.panel->setColor(
-            Color3B(40, 40, 45));
+    view.status_label->setVisible(
+        !status.empty() && !dead);
 
+    // 阵亡时的显示状态
+    if (dead)
+    {
         view.name_label->setColor(
             Color3B(150, 150, 150));
 
-        view.status_label->setColor(
-            Color3B(140, 140, 140));
+        if (view.portrait)
+        {
+            view.portrait->stopActionByTag(2001);
+
+            view.portrait->setOpacity(100);
+
+            view.portrait->setColor(
+                Color3B(130, 130, 130));
+        }
+
+        if (view.shadow)
+        {
+            view.shadow->setVisible(false);
+        }
     }
     else
     {
-        view.panel->setColor(
-            Color3B(22, 39, 59));
-
         view.name_label->setColor(
-            Color3B(245, 225, 180));
+            Color3B(255, 226, 166));
 
-        view.status_label->setColor(
-            Color3B(190, 220, 240));
+        if (view.portrait)
+        {
+            view.portrait->setOpacity(255);
+
+            view.portrait->setColor(
+                Color3B::WHITE);
+
+            // 重新开始战斗后恢复呼吸动画
+            if (!view.portrait
+                ->getActionByTag(2001))
+            {
+                auto* breathe =
+                    RepeatForever::create(
+                        Sequence::create(
+
+                            EaseSineInOut::create(
+                                ScaleTo::create(
+                                    1.6f,
+                                    view.base_scale * 1.008f,
+                                    view.base_scale * 1.018f)),
+
+                            EaseSineInOut::create(
+                                ScaleTo::create(
+                                    1.6f,
+                                    view.base_scale,
+                                    view.base_scale)),
+
+                            nullptr));
+
+                breathe->setTag(2001);
+
+                view.portrait->runAction(breathe);
+            }
+        }
+
+        if (view.shadow)
+        {
+            view.shadow->setVisible(true);
+        }
     }
 
-    // 更新生命值
     UpdatePlayerHp(view, player);
 }
 
@@ -545,7 +864,8 @@ void BattleScene::UpdatePlayerHp(
 {
     constexpr int kHpAnimationTag = 1001;
 
-    constexpr float kHpAnimationDuration = 0.25f;
+    constexpr float kHpAnimationDuration =
+        0.25f;
 
     const float hp_ratio =
         player.max_hp > 0
@@ -556,7 +876,6 @@ void BattleScene::UpdatePlayerHp(
             1.0f)
         : 0.0f;
 
-    // 更新生命值文字
     const std::string hp_text =
         std::to_string(player.hp) +
         " / " +
@@ -567,58 +886,91 @@ void BattleScene::UpdatePlayerHp(
         view.hp_label->setString(hp_text);
     }
 
-    // 首次创建时直接显示正确血量
+    // 首次进入直接显示当前生命
     if (view.last_hp_ratio < 0.0f)
     {
         view.hp_fill->setScaleX(hp_ratio);
+
         view.last_hp_ratio = hp_ratio;
     }
-    // 血量变化时播放过渡动画
     else if (std::abs(
-        view.last_hp_ratio - hp_ratio) > 0.0001f)
+        view.last_hp_ratio - hp_ratio)
+    > 0.0001f)
     {
         view.hp_fill->stopActionByTag(
             kHpAnimationTag);
 
-        auto scale = ScaleTo::create(
+        auto* scale = ScaleTo::create(
             kHpAnimationDuration,
             hp_ratio,
             1.0f);
 
-        auto animation = EaseSineOut::create(scale);
+        auto* animation =
+            EaseSineOut::create(scale);
 
-        animation->setTag(kHpAnimationTag);
+        animation->setTag(
+            kHpAnimationTag);
 
         view.hp_fill->runAction(animation);
 
         view.last_hp_ratio = hp_ratio;
     }
 
-    // 根据剩余生命调整血条颜色
-    view.hp_fill->clear();
-
+    // 根据生命比例设置血条颜色
     Color4F hp_color;
 
     if (hp_ratio > 0.5f)
     {
         hp_color = Color4F(
-            0.25f, 0.75f, 0.43f, 1.0f);
+            0.16f,
+            0.72f,
+            0.42f,
+            1.0f);
     }
     else if (hp_ratio > 0.25f)
     {
         hp_color = Color4F(
-            0.95f, 0.68f, 0.20f, 1.0f);
+            0.95f,
+            0.62f,
+            0.16f,
+            1.0f);
     }
     else
     {
         hp_color = Color4F(
-            0.90f, 0.22f, 0.22f, 1.0f);
+            0.90f,
+            0.18f,
+            0.18f,
+            1.0f);
     }
 
+    view.hp_fill->clear();
+
+    // 血条主体
     view.hp_fill->drawSolidRect(
         Vec2(0, 0),
-        Vec2(310, 20),
+        Vec2(view.hp_width, 18),
         hp_color);
+
+    // 血条顶部高光
+    view.hp_fill->drawSolidRect(
+        Vec2(0, 14),
+        Vec2(view.hp_width, 18),
+        Color4F(
+            1.0f,
+            1.0f,
+            1.0f,
+            0.18f));
+
+    // 血条底部阴影
+    view.hp_fill->drawSolidRect(
+        Vec2(0, 0),
+        Vec2(view.hp_width, 3),
+        Color4F(
+            0.0f,
+            0.0f,
+            0.0f,
+            0.18f));
 }
 
 BattleScene::PlayerView*
@@ -706,7 +1058,7 @@ void BattleScene::RefreshEnemies()
             view->setPosition(
                 start_x +
                 static_cast<float>(i) * spacing,
-                435.0f);
+                298.0f);
 
             enemy_area_->addChild(view);
 
@@ -1247,6 +1599,8 @@ void BattleScene::ClearBattleEvents()
     event_queue_.clear();
 
     event_wait_time_ = 0.0f;
+
+    ClearFloatingTexts();
 }
 
 void BattleScene::UpdateBattleEvents(float dt)
@@ -1284,6 +1638,9 @@ void BattleScene::UpdateBattleEvents(float dt)
 float BattleScene::PlayBattleEvent(
     const BattleEvent& event)
 {
+    // 播放数值变化特效
+    PlayFloatingEffect(event);
+
     const char* event_name = "Unknown";
 
     switch (event.type)
@@ -1370,4 +1727,336 @@ float BattleScene::PlayBattleEvent(
         event.card_id);
 
     return 0.0f;
+}
+
+bool BattleScene::GetEntityPosition(
+    EntityId id,
+    Vec2& position)
+{
+    // 查找玩家
+    auto* player_view = FindPlayerView(id);
+
+    if (player_view && player_view->root)
+    {
+        const Vec2 world_position =
+            player_view->root->convertToWorldSpace(
+                Vec2::ZERO);
+
+        position = convertToNodeSpace(
+            world_position);
+
+        return true;
+    }
+
+    // 查找敌人
+    for (std::size_t i = 0;
+        i < enemy_ids_.size() &&
+        i < enemy_views_.size();
+        ++i)
+    {
+        if (enemy_ids_[i] != id)
+        {
+            continue;
+        }
+
+        auto* enemy_view = enemy_views_[i];
+
+        if (!enemy_view)
+        {
+            return false;
+        }
+
+        const auto size =
+            enemy_view->getContentSize();
+
+        const Vec2 center(
+            size.width * 0.5f,
+            size.height * 0.5f);
+
+        const Vec2 world_position =
+            enemy_view->convertToWorldSpace(
+                center);
+
+        position = convertToNodeSpace(
+            world_position);
+
+        return true;
+    }
+
+    return false;
+}
+void BattleScene::ShowFloatingText(
+    EntityId target_id,
+    const std::string& text,
+    const Color4B& color,
+    float font_size)
+{
+    if (!floating_layer_ || text.empty())
+    {
+        return;
+    }
+
+    Vec2 position;
+
+    if (!GetEntityPosition(
+        target_id,
+        position))
+    {
+        return;
+    }
+
+    // 每个目标最多同时显示四行飘字
+    constexpr int kMaxLines = 4;
+
+    constexpr float kLineSpacing = 35.0f;
+
+    constexpr float kRiseDistance = 46.0f;
+
+    // 为不同目标分配独立的节点标签
+    const int base_tag =
+        10000 + target_id * 10;
+
+    // 删除最早的一条飘字
+    auto* oldest =
+        floating_layer_->getChildByTag(
+            base_tag + kMaxLines - 1);
+
+    if (oldest)
+    {
+        oldest->removeFromParent();
+    }
+
+    // 将已有飘字向上移动一行
+    for (int i = kMaxLines - 2;
+        i >= 0;
+        --i)
+    {
+        auto* previous =
+            floating_layer_->getChildByTag(
+                base_tag + i);
+
+        if (!previous)
+        {
+            continue;
+        }
+
+        previous->setTag(
+            base_tag + i + 1);
+
+        previous->setPositionY(
+            previous->getPositionY() +
+            kLineSpacing);
+    }
+
+    // 创建独立容器，避免错位调整干扰文字动画
+    auto* container = Node::create();
+
+    if (!container)
+    {
+        return;
+    }
+
+    // 飘字初始位置
+    position.y += 15.0f;
+
+    // 避免飘字过于靠近屏幕顶部
+    position.y = std::min(
+        position.y,
+        455.0f);
+
+    container->setPosition(position);
+
+    floating_layer_->addChild(
+        container,
+        1,
+        base_tag);
+
+    // 创建文字
+    auto* label = ui_helper::CreateLabel(
+        text,
+        font_size,
+        color);
+
+    if (!label)
+    {
+        container->removeFromParent();
+        return;
+    }
+
+    label->setAnchorPoint(
+        Vec2(0.5f, 0.5f));
+
+    label->setPosition(Vec2::ZERO);
+
+    // 增加阴影，提高可读性
+    label->enableShadow(
+        Color4B(0, 0, 0, 220),
+        Size(2, -2),
+        1);
+
+    // 初始缩放
+    label->setScale(0.65f);
+
+    label->setOpacity(255);
+
+    container->addChild(label);
+
+    // 快速放大
+    auto* scale_up =
+        EaseBackOut::create(
+            ScaleTo::create(
+                0.13f,
+                1.20f));
+
+    // 恢复正常大小
+    auto* scale_down =
+        EaseSineOut::create(
+            ScaleTo::create(
+                0.12f,
+                1.0f));
+
+    auto* scale_action =
+        Sequence::create(
+            scale_up,
+            scale_down,
+            nullptr);
+
+    // 向上漂浮
+    auto* move_action =
+        EaseSineOut::create(
+            MoveBy::create(
+                0.90f,
+                Vec2(0, kRiseDistance)));
+
+    // 停留后淡出
+    auto* fade_action =
+        Sequence::create(
+            DelayTime::create(0.52f),
+            FadeOut::create(0.38f),
+            nullptr);
+
+    // 同时执行缩放、位移和淡出
+    auto* animation =
+        Spawn::create(
+            scale_action,
+            move_action,
+            fade_action,
+            nullptr);
+
+    label->runAction(animation);
+
+    // 动画结束后自动删除整个容器
+    container->runAction(
+        Sequence::create(
+            DelayTime::create(0.95f),
+            RemoveSelf::create(),
+            nullptr));
+}
+void BattleScene::PlayFloatingEffect(
+    const BattleEvent& event)
+{
+    if (event.value <= 0)
+    {
+        return;
+    }
+
+    const std::string value =
+        std::to_string(event.value);
+
+    switch (event.type)
+    {
+        // 普通伤害
+        case BattleEventType::Damage:
+        {
+            ShowFloatingText(
+                event.target_id,
+                "-" + value,
+                Color4B(255, 82, 82, 255),
+                34.0f);
+
+            break;
+        }
+
+        // 护盾抵消伤害
+        case BattleEventType::BlockAbsorbed:
+        {
+            ShowFloatingText(
+                event.target_id,
+                "格挡 " + value,
+                Color4B(145, 225, 255, 255),
+                24.0f);
+
+            break;
+        }
+
+        // 获得护盾
+        case BattleEventType::GainBlock:
+        {
+            ShowFloatingText(
+                event.target_id,
+                "护盾 +" + value,
+                Color4B(90, 180, 255, 255),
+                26.0f);
+
+            break;
+        }
+
+        // 施加中毒
+        case BattleEventType::ApplyPoison:
+        {
+            ShowFloatingText(
+                event.target_id,
+                "中毒 +" + value,
+                Color4B(200, 115, 255, 255),
+                26.0f);
+
+            break;
+        }
+
+        // 中毒造成伤害
+        case BattleEventType::PoisonDamage:
+        {
+            ShowFloatingText(
+                event.target_id,
+                "-" + value,
+                Color4B(120, 255, 110, 255),
+                32.0f);
+
+            break;
+        }
+
+        // 消耗中毒
+        case BattleEventType::ConsumePoison:
+        {
+            ShowFloatingText(
+                event.target_id,
+                "消耗中毒 " + value,
+                Color4B(225, 170, 255, 255),
+                23.0f);
+
+            break;
+        }
+
+        // 获得能量
+        case BattleEventType::GainEnergy:
+        {
+            ShowFloatingText(
+                event.target_id,
+                "能量 +" + value,
+                Color4B(255, 215, 75, 255),
+                26.0f);
+
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+void BattleScene::ClearFloatingTexts()
+{
+    if (floating_layer_)
+    {
+        floating_layer_->removeAllChildren();
+    }
 }
