@@ -286,7 +286,7 @@ Scene* HelloWorld::createScene()
 
 #if CC_TARGET_PLATFORM == CC_PLATFORM_WIN32
 
-    view->setFrameSize(1280, 720);
+    view->setFrameSize(1600, 900);
 
 #endif
 

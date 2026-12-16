@@ -113,13 +113,19 @@ void BattleManager::Advance(PlayerId after) {
         state_.active_player_id = id;
         log_.Add("Turn P" + to_string(id));
 
+        EmitEvent(
+            BattleEventType::PlayerTurnStart,
+            id,
+            0,
+            state_.round);
+
         if (state_.round > 1) {
             player.block = std::min(player.block, gear.role->MaxRetainedBlock());
         }
         if (player.poison > 0) {
             log_.Add("Poison P" + to_string(id) + ": " + to_string(player.poison));
         }
-        effect_resolver::TickPoison(player);
+        TickPoisonWithEvent(id, player);
 
         if (player.hp == 0) {
             CheckOutcome();
@@ -134,61 +140,164 @@ void BattleManager::Advance(PlayerId after) {
     }
 }
 
-void BattleManager::EnemyTurn() {
+void BattleManager::EnemyTurn()
+{
     state_.phase = BattlePhase::EnemyTurn;
     state_.active_player_id = 0;
+
     log_.Add("Enemy turn");
 
-    // 全体敌人先清盾、结算中毒，再由存活者依次执行意图。
-    for (std::size_t i = 0; i < strategies_.size(); ++i) {
+    EmitEvent(
+        BattleEventType::EnemyTurnStart,
+        0,
+        0,
+        state_.round);
+
+    // 敌人清除护盾并结算中毒
+    for (std::size_t i = 0;
+        i < strategies_.size();
+        ++i)
+    {
         auto& enemy = state_.enemies[i];
-        if (enemy.hp == 0) continue;
+
+        if (enemy.hp == 0)
+        {
+            continue;
+        }
 
         enemy.block = 0;
-        if (enemy.poison > 0) {
-            log_.Add("Poison E" + to_string(enemy.id) + ": " + to_string(enemy.poison));
+
+        if (enemy.poison > 0)
+        {
+            log_.Add(
+                "Poison E" +
+                to_string(enemy.id) +
+                ": " +
+                to_string(enemy.poison));
         }
-        effect_resolver::TickPoison(enemy);
+
+        TickPoisonWithEvent(
+            enemy.id,
+            enemy);
+
         RefreshIntent(i);
     }
 
     CheckOutcome();
-    for (std::size_t i = 0; i < strategies_.size() && !IsFinished(); ++i) {
-        auto& enemy = state_.enemies[i];
-        if (enemy.hp == 0) continue;
 
-        log_.Add("E" + to_string(enemy.id) + " " + enemy.intent.description);
-        strategies_[i]->ExecuteIntent(enemy, *this);
+    // 存活敌人依次执行行动
+    for (std::size_t i = 0;
+        i < strategies_.size() &&
+        !IsFinished();
+        ++i)
+    {
+        auto& enemy = state_.enemies[i];
+
+        if (enemy.hp == 0)
+        {
+            continue;
+        }
+
+        EmitEvent(
+            BattleEventType::EnemyAction,
+            enemy.id,
+            enemy.intent.target_player_id,
+            enemy.intent.value);
+
+        log_.Add(
+            "E" +
+            to_string(enemy.id) +
+            " " +
+            enemy.intent.description);
+
+        strategies_[i]->ExecuteIntent(
+            enemy,
+            *this);
+
         CheckOutcome();
     }
 }
 
-void BattleManager::RefreshIntent(std::size_t i) {
+void BattleManager::RefreshIntent(
+    std::size_t i)
+{
     auto& enemy = state_.enemies[i];
-    if (enemy.hp == 0) return;
 
-    auto intent = strategies_[i]->OnStatusChanged(
-        enemy, state_.round, state_.players);
-    if (intent) {
+    if (enemy.hp == 0)
+    {
+        return;
+    }
+
+    const bool was_enraged = enemy.enraged;
+
+    auto intent =
+        strategies_[i]->OnStatusChanged(
+            enemy,
+            state_.round,
+            state_.players);
+
+    if (intent)
+    {
         enemy.intent = *intent;
-        log_.Add("E" + to_string(enemy.id) + " " + intent->description);
+
+        log_.Add(
+            "E" +
+            to_string(enemy.id) +
+            " " +
+            intent->description);
+    }
+
+    // 仅首次进入狂暴状态时产生事件
+    if (!was_enraged && enemy.enraged)
+    {
+        EmitEvent(
+            BattleEventType::BossEnrage,
+            enemy.id,
+            enemy.id);
     }
 }
 
-void BattleManager::CheckOutcome() {
-    const auto alive = [](const Vitals& v) { return v.hp > 0; };
-
-    if (std::none_of(state_.enemies.begin(), state_.enemies.end(), alive)) {
-        state_.phase = BattlePhase::Victory;
-        log_.Add("Victory");
-    }
-    else if (std::none_of(state_.players.begin(), state_.players.end(), alive)) {
-        state_.phase = BattlePhase::Defeat;
-        log_.Add("Defeat");
-    }
-    else {
+void BattleManager::CheckOutcome()
+{
+    if (IsFinished())
+    {
         return;
     }
+
+    const auto alive = [](const Vitals& v)
+        {
+            return v.hp > 0;
+        };
+
+    if (std::none_of(
+        state_.enemies.begin(),
+        state_.enemies.end(),
+        alive))
+    {
+        state_.phase = BattlePhase::Victory;
+
+        log_.Add("Victory");
+
+        EmitEvent(
+            BattleEventType::Victory);
+    }
+    else if (std::none_of(
+        state_.players.begin(),
+        state_.players.end(),
+        alive))
+    {
+        state_.phase = BattlePhase::Defeat;
+
+        log_.Add("Defeat");
+
+        EmitEvent(
+            BattleEventType::Defeat);
+    }
+    else
+    {
+        return;
+    }
+
     state_.active_player_id = 0;
 }
 
@@ -242,6 +351,12 @@ ActionResult BattleManager::SubmitPlayCard(const PlayCardCommand& cmd) {
 
     // 校验全部完成，此后才扣费、移动卡牌、触发效果和写日志。
     log_.Add("P" + to_string(id) + " plays " + info.name);
+    EmitEvent(
+        BattleEventType::CardPlayed,
+        id,
+        target,
+        info.cost,
+        instance.card_id);
     player.energy -= info.cost;
     gear.hand.Erase(instance.instance_id);
     card->Resolve(*this, id, target);
@@ -256,16 +371,44 @@ ActionResult BattleManager::SubmitPlayCard(const PlayCardCommand& cmd) {
     return {};
 }
 
-ActionResult BattleManager::SubmitEndTurn(PlayerId id) {
+ActionResult BattleManager::SubmitEndTurn(
+    PlayerId id)
+{
     const auto result = CheckActor(id);
-    if (!result.IsOk()) return result;
+
+    if (!result.IsOk())
+    {
+        return result;
+    }
 
     auto& gear = gear_[id - 1];
+
+    EmitEvent(
+        BattleEventType::PlayerTurnEnd,
+        id,
+        0,
+        state_.round);
+
     gear.relics.OnTurnEnd(*this, id);
-    for (auto card : gear.hand.View()) gear.discard.Add(card);
+
+    for (auto card : gear.hand.View())
+    {
+        gear.discard.Add(card);
+
+        EmitEvent(
+            BattleEventType::DiscardCard,
+            id,
+            id,
+            1,
+            card.card_id);
+    }
+
     gear.hand = Hand{};
+
     log_.Add("End P" + to_string(id));
+
     Advance(id);
+
     return {};
 }
 
@@ -296,10 +439,67 @@ bool BattleManager::IsAlive(EntityId id) const {
     return v && v->hp > 0;
 }
 
-void BattleManager::DealDamage(EntityId id, int amount, EntityId source) {
-    if (!IsAlive(id) || amount <= 0) return;
-    effect_resolver::ApplyDamage(*FindVitals(id), amount);
-    log_.Add(to_string(source) + " attacks " + to_string(id) + ": " + to_string(amount));
+void BattleManager::DealDamage(
+    EntityId id,
+    int amount,
+    EntityId source)
+{
+    if (!IsAlive(id) || amount <= 0)
+    {
+        return;
+    }
+
+    auto* target = FindVitals(id);
+
+    const int old_hp = target->hp;
+    const int old_block = target->block;
+
+    // 保留原有伤害结算逻辑
+    effect_resolver::ApplyDamage(
+        *target,
+        amount);
+
+    const int absorbed =
+        old_block - target->block;
+
+    const int damage =
+        old_hp - target->hp;
+
+    // 护盾抵消伤害
+    if (absorbed > 0)
+    {
+        EmitEvent(
+            BattleEventType::BlockAbsorbed,
+            source,
+            id,
+            absorbed);
+    }
+
+    // 实际受到的生命伤害
+    if (damage > 0)
+    {
+        EmitEvent(
+            BattleEventType::Damage,
+            source,
+            id,
+            damage);
+    }
+
+    // 死亡事件
+    if (old_hp > 0 && target->hp == 0)
+    {
+        EmitEvent(
+            BattleEventType::EntityDeath,
+            source,
+            id);
+    }
+
+    log_.Add(
+        to_string(source) +
+        " attacks " +
+        to_string(id) +
+        ": " +
+        to_string(amount));
 }
 
 void BattleManager::DealDamageAllEnemies(int amount, EntityId source) {
@@ -310,16 +510,50 @@ void BattleManager::DealDamageAllPlayers(int amount, EntityId source) {
     for (const auto& player : state_.players) DealDamage(player.id, amount, source);
 }
 
-void BattleManager::GainBlock(EntityId id, int amount) {
-    if (!IsAlive(id) || amount <= 0) return;
+void BattleManager::GainBlock(
+    EntityId id,
+    int amount)
+{
+    if (!IsAlive(id) || amount <= 0)
+    {
+        return;
+    }
+
     FindVitals(id)->block += amount;
-    log_.Add(to_string(id) + " gains block " + to_string(amount));
+
+    EmitEvent(
+        BattleEventType::GainBlock,
+        0,
+        id,
+        amount);
+
+    log_.Add(
+        to_string(id) +
+        " gains block " +
+        to_string(amount));
 }
 
-void BattleManager::ApplyPoison(EntityId id, int stacks) {
-    if (!IsAlive(id) || stacks <= 0) return;
+void BattleManager::ApplyPoison(
+    EntityId id,
+    int stacks)
+{
+    if (!IsAlive(id) || stacks <= 0)
+    {
+        return;
+    }
+
     FindVitals(id)->poison += stacks;
-    log_.Add(to_string(id) + " gains poison " + to_string(stacks));
+
+    EmitEvent(
+        BattleEventType::ApplyPoison,
+        0,
+        id,
+        stacks);
+
+    log_.Add(
+        to_string(id) +
+        " gains poison " +
+        to_string(stacks));
 }
 
 int BattleManager::GetPoison(EntityId id) const {
@@ -327,12 +561,35 @@ int BattleManager::GetPoison(EntityId id) const {
     return v ? v->poison : 0;
 }
 
-void BattleManager::ConsumePoison(EntityId id, int stacks) {
-    auto* v = FindVitals(id);
-    if (!v || stacks <= 0) return;
-    const int consumed = std::min(v->poison, stacks);
-    v->poison -= consumed;
-    log_.Add(to_string(id) + " consumes poison " + to_string(consumed));
+void BattleManager::ConsumePoison(
+    EntityId id,
+    int stacks)
+{
+    auto* target = FindVitals(id);
+
+    if (!target || stacks <= 0)
+    {
+        return;
+    }
+
+    const int consumed =
+        std::min(target->poison, stacks);
+
+    target->poison -= consumed;
+
+    if (consumed > 0)
+    {
+        EmitEvent(
+            BattleEventType::ConsumePoison,
+            0,
+            id,
+            consumed);
+    }
+
+    log_.Add(
+        to_string(id) +
+        " consumes poison " +
+        to_string(consumed));
 }
 
 int BattleManager::GetBlock(EntityId id) const {
@@ -340,17 +597,110 @@ int BattleManager::GetBlock(EntityId id) const {
     return v ? v->block : 0;
 }
 
-void BattleManager::DrawCards(PlayerId id, int count) {
+void BattleManager::DrawCards(
+    PlayerId id,
+    int count)
+{
     auto& gear = gear_.at(id - 1);
+
     CardSnapshot card;
-    while (count-- > 0 && gear.deck.Draw(gear.discard, rng_, card)) {
+
+    while (count-- > 0 &&
+        gear.deck.Draw(
+            gear.discard,
+            rng_,
+            card))
+    {
         gear.hand.Add(card);
-        log_.Add("P" + to_string(id) + " draws " + to_string(card.card_id));
+
+        EmitEvent(
+            BattleEventType::DrawCard,
+            id,
+            id,
+            1,
+            card.card_id);
+
+        log_.Add(
+            "P" +
+            to_string(id) +
+            " draws " +
+            to_string(card.card_id));
     }
 }
 
-void BattleManager::GainEnergy(PlayerId id, int amount) {
-    if (amount <= 0 || !IsAlive(id)) return;
+void BattleManager::GainEnergy(
+    PlayerId id,
+    int amount)
+{
+    if (amount <= 0 || !IsAlive(id))
+    {
+        return;
+    }
+
     state_.players.at(id - 1).energy += amount;
-    log_.Add("P" + to_string(id) + " gains energy " + to_string(amount));
+
+    EmitEvent(
+        BattleEventType::GainEnergy,
+        0,
+        id,
+        amount);
+
+    log_.Add(
+        "P" +
+        to_string(id) +
+        " gains energy " +
+        to_string(amount));
+}
+
+void BattleManager::EmitEvent(
+    BattleEventType type,
+    EntityId source,
+    EntityId target,
+    int value,
+    CardId card_id)
+{
+    events_.push_back({
+        type,
+        source,
+        target,
+        value,
+        card_id
+        });
+}
+
+std::vector<BattleEvent> BattleManager::TakeEvents()
+{
+    std::vector<BattleEvent> result;
+
+    result.swap(events_);
+
+    return result;
+}
+
+void BattleManager::TickPoisonWithEvent(
+    EntityId id,
+    Vitals& target)
+{
+    const int old_hp = target.hp;
+
+    effect_resolver::TickPoison(target);
+
+    const int damage = old_hp - target.hp;
+
+    if (damage > 0)
+    {
+        EmitEvent(
+            BattleEventType::PoisonDamage,
+            0,
+            id,
+            damage);
+    }
+
+    if (old_hp > 0 && target.hp == 0)
+    {
+        EmitEvent(
+            BattleEventType::EntityDeath,
+            0,
+            id);
+    }
 }
