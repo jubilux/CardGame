@@ -9,6 +9,7 @@
 
 #include "Adventure/AdventureManager.h"
 #include "Cards/CardFactory.h"
+#include "Cards/CardView.h"
 #include "Cards/Relic.h"
 #include "UI/UIHelper.h"
 #include "ui/CocosGUI.h"
@@ -16,6 +17,13 @@
 namespace {
 
 constexpr const char* kCardPickSfxPath = "ui/button/click.ogg";
+constexpr const char* kRelicAtlasPath = "ui/relics/atlas.png";
+// CardView 原始设计尺寸为 500x700，按 0.50 缩放后为 250x350，
+// 3 张候选牌加 58px 间距总宽 866px，在 1280x720 画布下居中舒展。
+constexpr float kCardViewScale = 0.50f;
+constexpr float kOfferCardWidth = 250.0f;
+constexpr float kOfferCardHeight = 350.0f;
+constexpr float kOfferCardGap = 58.0f;
 
 cocos2d::Color4F CardAccentColor(CardType type) {
   switch (type) {
@@ -27,6 +35,94 @@ cocos2d::Color4F CardAccentColor(CardType type) {
       return cocos2d::Color4F(0.62f, 0.30f, 0.80f, 1.0f);
   }
   return cocos2d::Color4F(0.35f, 0.42f, 0.52f, 1.0f);
+}
+
+// 缺贴图或测试环境导致 CardView::Create 返回空时的降级矢量卡面。
+cocos2d::Node* CreateFallbackOfferCard(
+    const RewardCardOption& offer,
+    std::function<void(CardId)> on_pick) {
+  auto* card_node = cocos2d::Node::create();
+  card_node->setContentSize(cocos2d::Size(kOfferCardWidth, kOfferCardHeight));
+  card_node->setAnchorPoint(cocos2d::Vec2(0.5f, 0.5f));
+
+  const auto accent = CardAccentColor(offer.type);
+  auto* draw = cocos2d::DrawNode::create();
+  draw->drawSolidRect(cocos2d::Vec2::ZERO,
+                      cocos2d::Vec2(kOfferCardWidth, kOfferCardHeight),
+                      cocos2d::Color4F(0.12f, 0.16f, 0.25f, 0.96f));
+  draw->drawSolidRect(cocos2d::Vec2(0.0f, kOfferCardHeight - 54.0f),
+                      cocos2d::Vec2(kOfferCardWidth, kOfferCardHeight), accent);
+  draw->drawRect(cocos2d::Vec2::ZERO,
+                 cocos2d::Vec2(kOfferCardWidth, kOfferCardHeight),
+                 cocos2d::Color4F(0.82f, 0.88f, 0.96f, 0.85f));
+  draw->drawSolidCircle(cocos2d::Vec2(28.0f, kOfferCardHeight - 27.0f), 18.0f,
+                        0.0f, 24,
+                        cocos2d::Color4F(0.95f, 0.72f, 0.16f, 1.0f));
+  card_node->addChild(draw, 0);
+
+  auto* cost_label = ui_helper::CreateLabel(
+      std::to_string(offer.cost), 18.0f, cocos2d::Color4B(15, 23, 42, 255));
+  cost_label->setPosition(cocos2d::Vec2(28.0f, kOfferCardHeight - 27.0f));
+  card_node->addChild(cost_label, 1);
+
+  auto* name_label =
+      ui_helper::CreateLabel(offer.name, 19.0f, cocos2d::Color4B::WHITE);
+  name_label->setPosition(
+      cocos2d::Vec2(kOfferCardWidth * 0.5f + 14.0f, kOfferCardHeight - 27.0f));
+  card_node->addChild(name_label, 1);
+
+  auto* emblem = cocos2d::DrawNode::create();
+  emblem->drawSolidCircle(cocos2d::Vec2(kOfferCardWidth * 0.5f, 214.0f), 36.0f,
+                          0.0f, 28, accent);
+  card_node->addChild(emblem, 1);
+
+  auto* desc_label = ui_helper::CreateLabel(
+      offer.description, 15.0f, cocos2d::Color4B(226, 232, 240, 255));
+  desc_label->setDimensions(kOfferCardWidth - 32.0f, 110.0f);
+  desc_label->setPosition(cocos2d::Vec2(kOfferCardWidth * 0.5f, 108.0f));
+  card_node->addChild(desc_label, 1);
+
+  auto* pick_hint = ui_helper::CreateLabel(
+      "点击加入永久牌组", 13.0f, cocos2d::Color4B(74, 222, 128, 255));
+  pick_hint->setPosition(cocos2d::Vec2(kOfferCardWidth * 0.5f, 24.0f));
+  card_node->addChild(pick_hint, 1);
+
+  auto* btn = cocos2d::ui::Button::create();
+  btn->ignoreContentAdaptWithSize(false);
+  btn->setContentSize(cocos2d::Size(kOfferCardWidth, kOfferCardHeight));
+  btn->setPosition(
+      cocos2d::Vec2(kOfferCardWidth * 0.5f, kOfferCardHeight * 0.5f));
+  const CardId chosen_id = offer.id;
+  btn->addClickEventListener(
+      [cb = std::move(on_pick), chosen_id](cocos2d::Ref* /*sender*/) {
+        if (cb) {
+          cb(chosen_id);
+        }
+      });
+  card_node->addChild(btn, 2);
+  return card_node;
+}
+
+// 从公共遗物图集（2x2，每格 48x48）裁剪指定遗物图标，缺失时返回 nullptr。
+cocos2d::Sprite* CreateRelicAtlasIcon(RelicId relic_id) {
+  if (relic_id < 1 || relic_id > 4) {
+    return nullptr;
+  }
+  if (!cocos2d::FileUtils::getInstance()->isFileExist(kRelicAtlasPath)) {
+    return nullptr;
+  }
+  auto* texture =
+      cocos2d::Director::getInstance()->getTextureCache()->addImage(
+          kRelicAtlasPath);
+  if (texture == nullptr) {
+    return nullptr;
+  }
+  texture->setAliasTexParameters();
+  const int cell = relic_id - 1;
+  const float x = 48.0f * static_cast<float>(cell % 2);
+  const float y = 48.0f * static_cast<float>(cell / 2);
+  return cocos2d::Sprite::createWithTexture(
+      texture, cocos2d::Rect(x, y, 48.0f, 48.0f));
 }
 
 }  // namespace
@@ -132,7 +228,7 @@ void RewardScene::BuildCardRewardView(const cocos2d::Size& visible_size,
       "战斗胜利！请选择 1 张卡牌加入永久牌组", 26.0f,
       cocos2d::Color4B(253, 224, 71, 255));
   title->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
-                                   origin.y + visible_size.height - 86.0f));
+                                   origin.y + visible_size.height - 76.0f));
   addChild(title, 2);
 
   std::ostringstream hp_stream;
@@ -140,100 +236,47 @@ void RewardScene::BuildCardRewardView(const cocos2d::Size& visible_size,
   auto* hp_label = ui_helper::CreateLabel(
       hp_stream.str(), 16.0f, cocos2d::Color4B(186, 230, 253, 255));
   hp_label->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
-                                      origin.y + visible_size.height - 124.0f));
+                                      origin.y + visible_size.height - 114.0f));
   addChild(hp_label, 2);
 
-  constexpr float kCardWidth = 264.0f;
-  constexpr float kCardHeight = 330.0f;
-  constexpr float kGap = 44.0f;
   const std::size_t count = data_.card_offers.size();
   const float total_width =
-      static_cast<float>(count) * kCardWidth +
-      static_cast<float>(count > 0 ? count - 1 : 0) * kGap;
-  const float start_x =
-      origin.x + (visible_size.width - total_width) * 0.5f + kCardWidth * 0.5f;
-  const float card_y = origin.y + visible_size.height * 0.48f;
+      static_cast<float>(count) * kOfferCardWidth +
+      static_cast<float>(count > 0 ? count - 1 : 0) * kOfferCardGap;
+  const float start_x = origin.x + (visible_size.width - total_width) * 0.5f +
+                        kOfferCardWidth * 0.5f;
+  const float card_y = origin.y + visible_size.height * 0.49f;
 
-  // 注：待成员二合入 Cards/CardView.h/.cpp 后，可按新版冻结契约直接替换为
-  // CardView::Create(offer.id, false, [this](CardId id){ ... }) 以统一全队卡面。
+  auto handle_pick = [this](CardId chosen_id) {
+    ui_helper::PlaySfx(kCardPickSfxPath);
+    if (callbacks_.on_pick_card) {
+      callbacks_.on_pick_card(chosen_id);
+    }
+  };
+
   for (std::size_t i = 0; i < count; ++i) {
     const auto& offer = data_.card_offers[i];
-    const float cx = start_x + static_cast<float>(i) * (kCardWidth + kGap);
+    const float cx =
+        start_x + static_cast<float>(i) * (kOfferCardWidth + kOfferCardGap);
 
-    auto* card_node = cocos2d::Node::create();
-    card_node->setContentSize(cocos2d::Size(kCardWidth, kCardHeight));
-    card_node->setAnchorPoint(cocos2d::Vec2(0.5f, 0.5f));
+    // 优先复用成员二提供的统一 CardView（含原画、费用宝石与外发光交互），
+    // 资源不可用时安全降级为内置矢量卡面。
+    cocos2d::Node* card_node = CardView::Create(offer.id, false, handle_pick);
+    if (card_node != nullptr) {
+      card_node->setScale(kCardViewScale);
+    } else {
+      card_node = CreateFallbackOfferCard(offer, handle_pick);
+    }
     card_node->setPosition(cocos2d::Vec2(cx, card_y));
     addChild(card_node, 2);
-
-    const auto accent = CardAccentColor(offer.type);
-    auto* draw = cocos2d::DrawNode::create();
-    draw->drawSolidRect(cocos2d::Vec2::ZERO,
-                        cocos2d::Vec2(kCardWidth, kCardHeight),
-                        cocos2d::Color4F(0.12f, 0.16f, 0.25f, 0.96f));
-    draw->drawSolidRect(cocos2d::Vec2(0.0f, kCardHeight - 54.0f),
-                        cocos2d::Vec2(kCardWidth, kCardHeight), accent);
-    draw->drawRect(cocos2d::Vec2::ZERO, cocos2d::Vec2(kCardWidth, kCardHeight),
-                   cocos2d::Color4F(0.82f, 0.88f, 0.96f, 0.85f));
-    draw->drawSolidCircle(cocos2d::Vec2(28.0f, kCardHeight - 27.0f), 18.0f,
-                          0.0f, 24,
-                          cocos2d::Color4F(0.95f, 0.72f, 0.16f, 1.0f));
-    card_node->addChild(draw, 0);
-
-    auto* cost_label = ui_helper::CreateLabel(
-        std::to_string(offer.cost), 18.0f, cocos2d::Color4B(15, 23, 42, 255));
-    cost_label->setPosition(cocos2d::Vec2(28.0f, kCardHeight - 27.0f));
-    card_node->addChild(cost_label, 1);
-
-    auto* name_label =
-        ui_helper::CreateLabel(offer.name, 19.0f, cocos2d::Color4B::WHITE);
-    name_label->setPosition(
-        cocos2d::Vec2(kCardWidth * 0.5f + 14.0f, kCardHeight - 27.0f));
-    card_node->addChild(name_label, 1);
-
-    const std::string art_path =
-        "res/cards/" + std::to_string(offer.id) + ".png";
-    if (cocos2d::FileUtils::getInstance()->isFileExist(art_path)) {
-      if (auto* sprite = cocos2d::Sprite::create(art_path)) {
-        const auto s = sprite->getContentSize();
-        const float max_side = std::max(s.width, s.height);
-        if (max_side > 0.0f) {
-          sprite->setScale(92.0f / max_side);
-        }
-        sprite->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 206.0f));
-        card_node->addChild(sprite, 1);
-      }
-    } else {
-      auto* emblem = cocos2d::DrawNode::create();
-      emblem->drawSolidCircle(cocos2d::Vec2(kCardWidth * 0.5f, 206.0f), 36.0f,
-                              0.0f, 28, accent);
-      card_node->addChild(emblem, 1);
-    }
-
-    auto* desc_label = ui_helper::CreateLabel(
-        offer.description, 15.0f, cocos2d::Color4B(226, 232, 240, 255));
-    desc_label->setDimensions(kCardWidth - 32.0f, 110.0f);
-    desc_label->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 102.0f));
-    card_node->addChild(desc_label, 1);
-
-    auto* pick_hint = ui_helper::CreateLabel(
-        "点击加入永久牌组", 13.0f, cocos2d::Color4B(74, 222, 128, 255));
-    pick_hint->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, 24.0f));
-    card_node->addChild(pick_hint, 1);
-
-    auto* btn = cocos2d::ui::Button::create();
-    btn->ignoreContentAdaptWithSize(false);
-    btn->setContentSize(cocos2d::Size(kCardWidth, kCardHeight));
-    btn->setPosition(cocos2d::Vec2(kCardWidth * 0.5f, kCardHeight * 0.5f));
-    const CardId chosen_id = offer.id;
-    btn->addClickEventListener([this, chosen_id](cocos2d::Ref* /*sender*/) {
-      ui_helper::PlaySfx(kCardPickSfxPath);
-      if (callbacks_.on_pick_card) {
-        callbacks_.on_pick_card(chosen_id);
-      }
-    });
-    card_node->addChild(btn, 2);
   }
+
+  auto* hint = ui_helper::CreateLabel(
+      "鼠标悬停可预览高亮，点击任意卡牌加入后续永久牌组", 14.5f,
+      cocos2d::Color4B(148, 163, 184, 255));
+  hint->setPosition(
+      cocos2d::Vec2(origin.x + visible_size.width * 0.5f, origin.y + 132.0f));
+  addChild(hint, 2);
 
   auto* skip_btn = ui_helper::CreateButton(
       "跳过本次选牌", cocos2d::Size(220.0f, 48.0f), [this]() {
@@ -242,7 +285,7 @@ void RewardScene::BuildCardRewardView(const cocos2d::Size& visible_size,
         }
       });
   skip_btn->setPosition(
-      cocos2d::Vec2(origin.x + visible_size.width * 0.5f, origin.y + 72.0f));
+      cocos2d::Vec2(origin.x + visible_size.width * 0.5f, origin.y + 68.0f));
   addChild(skip_btn, 2);
 }
 
@@ -276,7 +319,7 @@ void RewardScene::BuildCampRestView(const cocos2d::Size& visible_size,
                                       origin.y + visible_size.height * 0.62f));
   addChild(heal_btn, 2);
 
-  // 选项 2：领取未拥有的营地遗物
+  // 选项 2：领取未拥有的营地遗物（附带公共遗物图集图标）
   const float base_y = origin.y + visible_size.height * 0.42f;
   if (data_.relic_offers.empty()) {
     auto* empty_tip = ui_helper::CreateLabel(
@@ -291,6 +334,7 @@ void RewardScene::BuildCampRestView(const cocos2d::Size& visible_size,
   for (std::size_t i = 0; i < data_.relic_offers.size(); ++i) {
     const auto& relic = data_.relic_offers[i];
     const RelicId chosen_relic = relic.id;
+    const float row_y = base_y - static_cast<float>(i) * 96.0f;
     const std::string label =
         "领取遗物：" + relic.name + "  —  " + relic.description;
     auto* relic_btn = ui_helper::CreateButton(
@@ -300,8 +344,13 @@ void RewardScene::BuildCampRestView(const cocos2d::Size& visible_size,
           }
         });
     relic_btn->setPosition(
-        cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
-                      base_y - static_cast<float>(i) * 96.0f));
+        cocos2d::Vec2(origin.x + visible_size.width * 0.5f + 24.0f, row_y));
     addChild(relic_btn, 2);
+
+    if (auto* icon = CreateRelicAtlasIcon(relic.id)) {
+      icon->setPosition(cocos2d::Vec2(
+          origin.x + visible_size.width * 0.5f - 372.0f, row_y));
+      addChild(icon, 2);
+    }
   }
 }
