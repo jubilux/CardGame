@@ -19,7 +19,7 @@ const char* TagName(CardTag tag) {
     case CardTag::Basic: return "基础";
     case CardTag::Heavy: return "重击";
     case CardTag::Defense: return "防御";
-    case CardTag::Poison: return "中毒";
+    case CardTag::Poison: return "施毒";
     case CardTag::PoisonConsume: return "引爆";
     case CardTag::Draw: return "抽牌";
     case CardTag::Energy: return "能量";
