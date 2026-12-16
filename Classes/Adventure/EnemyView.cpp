@@ -360,9 +360,14 @@ void EnemyView::RebuildVisuals(const EnemySnapshot& enemy, bool targetable) {
   status_text << "护盾：" << enemy.block << "   |   中毒：" << enemy.poison;
   status_label_->setString(status_text.str());
 
+  const bool click_mode = static_cast<bool>(on_target_click_);
+  target_hint_label_->setString(click_mode ? "点击选中目标" : "拖至此目标攻击");
   target_hint_label_->setVisible(can_target);
-  hit_button_->setTouchEnabled(can_target);
-  hit_button_->setEnabled(can_target);
+  // 统一拖拽模式下调用方传入 nullptr 回调：关闭按钮触摸捕获避免拦截手势，
+  // 仍保留目标发光边框、呼吸缩放与提示文字反馈。
+  const bool enable_click = can_target && click_mode;
+  hit_button_->setTouchEnabled(enable_click);
+  hit_button_->setEnabled(enable_click);
 
   intent_view_->setVisible(alive);
   if (alive) {
