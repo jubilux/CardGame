@@ -201,21 +201,11 @@ private:
     // 获取角色或敌人的动作节点
     cocos2d::Node* GetEntityArt(EntityId id);
 
-    // 获取伤害飘字显示位置
-    cocos2d::Vec2 GetEntityEffectPosition(EntityId id);
-
     // 攻击突进动画
     void PlayAttackAnimation(EntityId id);
 
     // 受击震动动画
     void PlayHitAnimation(EntityId id);
-
-    // 战斗飘字
-    void ShowFloatingText(
-        EntityId id,
-        const std::string& text,
-        const cocos2d::Color4B& color,
-        float fontSize = 28.0f);
 
     // 当前是否正在播放战斗事件
     bool IsPlayingBattleEvents() const;
