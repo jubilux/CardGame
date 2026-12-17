@@ -333,7 +333,7 @@ void BattleScene::RefreshFromSnapshot()
     else
     {
         hint_label_->setString(
-            "拖动手牌至目标或战场中央释放");
+            " ");
     }
 }
 
@@ -389,7 +389,7 @@ void BattleScene::RefreshPlayers()
                 static_cast<float>(i) * 230.0f
                 : 260.0f;
 
-            const float y = 420.0f;
+            const float y = 390.0f;
 
             CreatePlayerView(
                 player_views_[i],
@@ -1012,10 +1012,14 @@ void BattleScene::RefreshEnemies()
         const std::size_t count =
             snapshot_.enemies.size();
 
-        const float spacing = 280.0f;
+        const float spacing = 245.0f;
+
+        // 单个敌人时靠右，多个敌人时避免遮挡战斗日志
+        const float centerX =
+            count == 1 ? 960.0f : 855.0f;
 
         const float start_x =
-            855.0f -
+            centerX -
             (static_cast<float>(count) - 1.0f) *
             spacing * 0.5f;
 
@@ -1046,7 +1050,7 @@ void BattleScene::RefreshEnemies()
             view->setPosition(
                 start_x +
                 static_cast<float>(i) * spacing,
-                298.0f);
+                258.0f);
 
             enemy_area_->addChild(view);
 
@@ -2273,7 +2277,7 @@ void BattleScene::ResetAim()
     else
     {
         hint_label_->setString(
-            "拖动手牌至目标或战场中央释放");
+            " ");
     }
 }
 

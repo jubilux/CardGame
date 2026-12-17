@@ -14,6 +14,8 @@
 #include "UI/UIHelper.h"
 #include "ui/CocosGUI.h"
 
+USING_NS_CC;
+
 namespace {
 
 constexpr const char* kCardPickSfxPath = "ui/button/click.ogg";
@@ -181,176 +183,998 @@ RewardScene* RewardScene::CreateWithData(const RewardSceneData& data,
   return nullptr;
 }
 
-bool RewardScene::InitWithData(const RewardSceneData& data,
-                               RewardSceneCallbacks callbacks) {
-  if (!cocos2d::Scene::init()) {
-    return false;
-  }
-  data_ = data;
-  callbacks_ = std::move(callbacks);
-
-  const auto visible_size = cocos2d::Director::getInstance()->getVisibleSize();
-  const auto origin = cocos2d::Director::getInstance()->getVisibleOrigin();
-
-  auto* bg = cocos2d::DrawNode::create();
-  bg->drawSolidRect(
-      origin,
-      cocos2d::Vec2(origin.x + visible_size.width,
-                    origin.y + visible_size.height),
-      cocos2d::Color4F(0.07f, 0.10f, 0.17f, 1.0f));
-  addChild(bg, 0);
-
-  if (data_.mode == RewardSceneMode::CampRest) {
-    BuildCampRestView(visible_size, origin);
-  } else {
-    BuildCardRewardView(visible_size, origin);
-  }
-
-  auto* menu_btn = ui_helper::CreateButton(
-      "返回菜单", cocos2d::Size(136.0f, 42.0f), [this]() {
-        ui_helper::ShowConfirmDialog(
-            this, "返回主菜单",
-            "确定要离开当前结算并返回主菜单吗？", [this]() {
-              if (callbacks_.on_return_menu) {
-                callbacks_.on_return_menu();
-              }
-            });
-      });
-  menu_btn->setPosition(cocos2d::Vec2(origin.x + visible_size.width - 92.0f,
-                                      origin.y + visible_size.height - 42.0f));
-  addChild(menu_btn, 3);
-  return true;
-}
-
-void RewardScene::BuildCardRewardView(const cocos2d::Size& visible_size,
-                                      const cocos2d::Vec2& origin) {
-  auto* title = ui_helper::CreateLabel(
-      "战斗胜利！请选择 1 张卡牌加入永久牌组", 26.0f,
-      cocos2d::Color4B(253, 224, 71, 255));
-  title->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
-                                   origin.y + visible_size.height - 76.0f));
-  addChild(title, 2);
-
-  std::ostringstream hp_stream;
-  hp_stream << "当前剩余生命：" << data_.hp << " / " << data_.max_hp;
-  auto* hp_label = ui_helper::CreateLabel(
-      hp_stream.str(), 16.0f, cocos2d::Color4B(186, 230, 253, 255));
-  hp_label->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
-                                      origin.y + visible_size.height - 114.0f));
-  addChild(hp_label, 2);
-
-  const std::size_t count = data_.card_offers.size();
-  const float total_width =
-      static_cast<float>(count) * kOfferCardWidth +
-      static_cast<float>(count > 0 ? count - 1 : 0) * kOfferCardGap;
-  const float start_x = origin.x + (visible_size.width - total_width) * 0.5f +
-                        kOfferCardWidth * 0.5f;
-  const float card_y = origin.y + visible_size.height * 0.49f;
-
-  auto handle_pick = [this](CardId chosen_id) {
-    ui_helper::PlaySfx(kCardPickSfxPath);
-    if (callbacks_.on_pick_card) {
-      callbacks_.on_pick_card(chosen_id);
+bool RewardScene::InitWithData(
+    const RewardSceneData& data,
+    RewardSceneCallbacks callbacks)
+{
+    if (!Scene::init())
+    {
+        return false;
     }
-  };
 
-  for (std::size_t i = 0; i < count; ++i) {
-    const auto& offer = data_.card_offers[i];
-    const float cx =
-        start_x + static_cast<float>(i) * (kOfferCardWidth + kOfferCardGap);
+    data_ = data;
 
-    // 优先复用成员二提供的统一 CardView（含原画、费用宝石与外发光交互），
-    // 资源不可用时安全降级为内置矢量卡面。
-    cocos2d::Node* card_node = CardView::Create(offer.id, false, handle_pick);
-    if (card_node != nullptr) {
-      card_node->setScale(kCardViewScale);
-    } else {
-      card_node = CreateFallbackOfferCard(offer, handle_pick);
+    callbacks_ = std::move(callbacks);
+
+    const auto visibleSize =
+        Director::getInstance()->getVisibleSize();
+
+    const auto origin =
+        Director::getInstance()->getVisibleOrigin();
+
+    const bool isCamp =
+        data_.mode == RewardSceneMode::CampRest;
+
+    // =====================================
+    // 1. 默认背景
+    // =====================================
+
+    auto fallback = LayerColor::create(
+        Color4B(10, 18, 32, 255),
+        visibleSize.width,
+        visibleSize.height);
+
+    fallback->setPosition(origin);
+
+    addChild(fallback, -20);
+
+    // =====================================
+    // 2. 根据场景选择背景
+    // =====================================
+
+    const std::string path =
+        isCamp
+        ? "res/backgrounds/camp.png"
+        : "res/backgrounds/harbor.png";
+
+    if (FileUtils::getInstance()->isFileExist(path))
+    {
+        auto background = Sprite::create(path);
+
+        if (background)
+        {
+            const auto size =
+                background->getContentSize();
+
+            if (size.width > 0 &&
+                size.height > 0)
+            {
+                const float scaleX =
+                    visibleSize.width / size.width;
+
+                const float scaleY =
+                    visibleSize.height / size.height;
+
+                background->setScale(
+                    std::max(scaleX, scaleY));
+
+                background->setPosition(
+                    origin + Vec2(
+                        visibleSize.width * 0.5f,
+                        visibleSize.height * 0.5f));
+
+                addChild(background, -15);
+            }
+        }
     }
-    card_node->setPosition(cocos2d::Vec2(cx, card_y));
-    addChild(card_node, 2);
-  }
+    else
+    {
+        CCLOG(
+            "Reward background missing: %s",
+            path.c_str());
+    }
 
-  auto* hint = ui_helper::CreateLabel(
-      "鼠标悬停可预览高亮，点击任意卡牌加入后续永久牌组", 14.5f,
-      cocos2d::Color4B(148, 163, 184, 255));
-  hint->setPosition(
-      cocos2d::Vec2(origin.x + visible_size.width * 0.5f, origin.y + 132.0f));
-  addChild(hint, 2);
+    // =====================================
+    // 3. 暗色遮罩
+    // =====================================
 
-  auto* skip_btn = ui_helper::CreateButton(
-      "跳过本次选牌", cocos2d::Size(220.0f, 48.0f), [this]() {
-        if (callbacks_.on_skip_card) {
-          callbacks_.on_skip_card();
-        }
-      });
-  skip_btn->setPosition(
-      cocos2d::Vec2(origin.x + visible_size.width * 0.5f, origin.y + 68.0f));
-  addChild(skip_btn, 2);
-}
+    auto mask = LayerColor::create(
+        Color4B(
+            3,
+            8,
+            18,
+            isCamp ? 30 : 150),
+        visibleSize.width,
+        visibleSize.height);
 
-void RewardScene::BuildCampRestView(const cocos2d::Size& visible_size,
-                                    const cocos2d::Vec2& origin) {
-  auto* title = ui_helper::CreateLabel(
-      "灯塔营地  |  请选择 1 项休整行动", 26.0f,
-      cocos2d::Color4B(52, 211, 153, 255));
-  title->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
-                                   origin.y + visible_size.height - 90.0f));
-  addChild(title, 2);
+    mask->setPosition(origin);
 
-  std::ostringstream hp_stream;
-  hp_stream << "当前生命：" << data_.hp << " / " << data_.max_hp;
-  auto* hp_label = ui_helper::CreateLabel(
-      hp_stream.str(), 17.0f, cocos2d::Color4B(226, 232, 240, 255));
-  hp_label->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
-                                      origin.y + visible_size.height - 130.0f));
-  addChild(hp_label, 2);
+    addChild(mask, -10);
 
-  // 选项 1：营地回血
-  std::ostringstream heal_title;
-  heal_title << "休整回血（回复 +" << data_.camp_heal_amount << " HP）";
-  auto* heal_btn = ui_helper::CreateButton(
-      heal_title.str(), cocos2d::Size(380.0f, 76.0f), [this]() {
-        if (callbacks_.on_camp_heal) {
-          callbacks_.on_camp_heal();
-        }
-      });
-  heal_btn->setPosition(cocos2d::Vec2(origin.x + visible_size.width * 0.5f,
-                                      origin.y + visible_size.height * 0.62f));
-  addChild(heal_btn, 2);
+    // =====================================
+    // 4. 创建对应界面
+    // =====================================
 
-  // 选项 2：领取未拥有的营地遗物（附带公共遗物图集图标）
-  const float base_y = origin.y + visible_size.height * 0.42f;
-  if (data_.relic_offers.empty()) {
-    auto* empty_tip = ui_helper::CreateLabel(
-        "已持有全部营地遗物，请选择上方休整回血", 16.0f,
-        cocos2d::Color4B(148, 163, 184, 255));
-    empty_tip->setPosition(
-        cocos2d::Vec2(origin.x + visible_size.width * 0.5f, base_y));
-    addChild(empty_tip, 2);
-    return;
-  }
+    if (isCamp)
+    {
+        BuildCampRestView(
+            visibleSize,
+            origin);
+    }
+    else
+    {
+        BuildCardRewardView(
+            visibleSize,
+            origin);
+    }
 
-  for (std::size_t i = 0; i < data_.relic_offers.size(); ++i) {
-    const auto& relic = data_.relic_offers[i];
-    const RelicId chosen_relic = relic.id;
-    const float row_y = base_y - static_cast<float>(i) * 96.0f;
-    const std::string label =
-        "领取遗物：" + relic.name + "  —  " + relic.description;
-    auto* relic_btn = ui_helper::CreateButton(
-        label, cocos2d::Size(720.0f, 72.0f), [this, chosen_relic]() {
-          if (callbacks_.on_camp_relic) {
-            callbacks_.on_camp_relic(chosen_relic);
-          }
+    // =====================================
+    // 5. 返回菜单按钮
+    // =====================================
+
+    auto menuBtn = ui_helper::CreateButton(
+        "返回菜单",
+        Size(136, 44),
+
+        [this]()
+        {
+            ui_helper::ShowConfirmDialog(
+                this,
+                "返回主菜单",
+                "确定要放弃当前冒险并返回主菜单吗？",
+
+                [this]()
+                {
+                    if (callbacks_.on_return_menu)
+                    {
+                        callbacks_.on_return_menu();
+                    }
+                });
         });
-    relic_btn->setPosition(
-        cocos2d::Vec2(origin.x + visible_size.width * 0.5f + 24.0f, row_y));
-    addChild(relic_btn, 2);
 
-    if (auto* icon = CreateRelicAtlasIcon(relic.id)) {
-      icon->setPosition(cocos2d::Vec2(
-          origin.x + visible_size.width * 0.5f - 372.0f, row_y));
-      addChild(icon, 2);
+    menuBtn->setPosition(
+        origin + Vec2(
+            visibleSize.width - 92,
+            visibleSize.height - 42));
+
+    addChild(menuBtn, 10);
+
+    return true;
+}
+
+void RewardScene::BuildCardRewardView(
+    const cocos2d::Size& visible_size,
+    const cocos2d::Vec2& origin)
+{
+    const float centerX =
+        origin.x + visible_size.width * 0.5f;
+
+    const float top =
+        origin.y + visible_size.height;
+
+    // =====================================
+    // 1. 胜利标题
+    // =====================================
+
+    auto title = ui_helper::CreateLabel(
+        "战斗胜利",
+        44,
+        Color4B(255, 218, 135, 255));
+
+    title->setPosition(
+        Vec2(centerX, top - 62));
+
+    title->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(3, -3),
+        3);
+
+    title->setScale(0.8f);
+
+    addChild(title, 5);
+
+    title->runAction(
+        EaseBackOut::create(
+            ScaleTo::create(
+                0.40f,
+                1.0f)));
+
+    // =====================================
+    // 2. 金色标题装饰
+    // =====================================
+
+    auto decoration = DrawNode::create();
+
+    const Color4F gold(
+        0.90f,
+        0.72f,
+        0.36f,
+        0.95f);
+
+    const float titleY = top - 62;
+
+    decoration->drawSegment(
+        Vec2(centerX - 350, titleY),
+        Vec2(centerX - 135, titleY),
+        1.0f,
+        gold);
+
+    decoration->drawSegment(
+        Vec2(centerX + 135, titleY),
+        Vec2(centerX + 350, titleY),
+        1.0f,
+        gold);
+
+    auto diamond =
+        [decoration, gold](float x, float y)
+        {
+            Vec2 points[] =
+            {
+                Vec2(x, y + 6),
+                Vec2(x + 5, y),
+                Vec2(x, y - 6),
+                Vec2(x - 5, y)
+            };
+
+            decoration->drawSolidPoly(
+                points,
+                4,
+                gold);
+        };
+
+    diamond(centerX - 135, titleY);
+    diamond(centerX + 135, titleY);
+
+    addChild(decoration, 3);
+
+    // =====================================
+    // 3. 奖励提示
+    // =====================================
+
+    auto hint = ui_helper::CreateLabel(
+        "选择一张卡牌加入牌组",
+        21,
+        Color4B(220, 230, 240, 255));
+
+    hint->setPosition(
+        Vec2(centerX, top - 114));
+
+    hint->enableShadow(
+        Color4B(0, 0, 0, 220),
+        Size(2, -2),
+        1);
+
+    addChild(hint, 4);
+
+    // =====================================
+    // 4. 左上角生命条
+    // =====================================
+
+    auto hpDraw = DrawNode::create();
+
+    const float hpX = origin.x + 38;
+    const float hpY = top - 45;
+    const float hpWidth = 190;
+
+    const float ratio =
+        data_.max_hp > 0
+        ? std::clamp(
+            static_cast<float>(data_.hp) /
+            static_cast<float>(data_.max_hp),
+            0.0f,
+            1.0f)
+        : 0.0f;
+
+    // 生命条背景
+    hpDraw->drawSolidRect(
+        Vec2(hpX, hpY - 12),
+        Vec2(hpX + hpWidth, hpY + 12),
+        Color4F(0.03f, 0.06f, 0.08f, 0.95f));
+
+    // 边框
+    hpDraw->drawRect(
+        Vec2(hpX, hpY - 12),
+        Vec2(hpX + hpWidth, hpY + 12),
+        gold);
+
+    if (ratio > 0.0f)
+    {
+        hpDraw->drawSolidRect(
+            Vec2(hpX + 3, hpY - 9),
+            Vec2(
+                hpX + 3 + (hpWidth - 6) * ratio,
+                hpY + 9),
+            Color4F(0.15f, 0.72f, 0.42f, 1.0f));
     }
-  }
+
+    addChild(hpDraw, 3);
+
+    auto hpLabel = ui_helper::CreateLabel(
+        "生命 " +
+        std::to_string(data_.hp) +
+        " / " +
+        std::to_string(data_.max_hp),
+        16,
+        Color4B::WHITE);
+
+    hpLabel->setPosition(
+        Vec2(hpX + hpWidth * 0.5f, hpY));
+
+    hpLabel->enableShadow(
+        Color4B::BLACK,
+        Size(1, -1),
+        1);
+
+    addChild(hpLabel, 4);
+
+    // =====================================
+    // 5. 计算奖励卡牌排列位置
+    // =====================================
+
+    const std::size_t count =
+        data_.card_offers.size();
+
+    const float totalWidth =
+        static_cast<float>(count) *
+        kOfferCardWidth +
+
+        static_cast<float>(
+            count > 0 ? count - 1 : 0) *
+        kOfferCardGap;
+
+    const float startX =
+        centerX - totalWidth * 0.5f +
+        kOfferCardWidth * 0.5f;
+
+    const float cardY =
+        origin.y + visible_size.height * 0.49f;
+
+    // =====================================
+    // 6. 保留原来的领牌逻辑
+    // =====================================
+
+    auto handlePick =
+        [this](CardId chosenId)
+        {
+            ui_helper::PlaySfx(kCardPickSfxPath);
+
+            if (callbacks_.on_pick_card)
+            {
+                callbacks_.on_pick_card(chosenId);
+            }
+        };
+
+    // =====================================
+    // 7. 创建奖励卡牌
+    // =====================================
+
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const auto& offer =
+            data_.card_offers[i];
+
+        const float x =
+            startX +
+            static_cast<float>(i) *
+            (kOfferCardWidth + kOfferCardGap);
+
+        // 单独创建动画容器
+        // 不干扰 CardView 自身的交互
+        auto holder = Node::create();
+
+        holder->setPosition(
+            Vec2(x, cardY - 70));
+
+        holder->setScale(0.82f);
+
+        holder->setCascadeOpacityEnabled(true);
+
+        holder->setOpacity(0);
+
+        holder->setVisible(false);
+
+        addChild(holder, 4);
+
+        // 卡牌底部阴影
+        auto shadow = DrawNode::create();
+
+        shadow->drawSolidCircle(
+            Vec2::ZERO,
+            115,
+            0,
+            48,
+            Color4F(0, 0, 0, 0.42f));
+
+        shadow->setScaleY(0.12f);
+
+        shadow->setPosition(
+            Vec2(0, -181));
+
+        holder->addChild(shadow, -1);
+
+        // 使用现有 CardView
+        Node* card = CardView::Create(
+            offer.id,
+            false,
+            handlePick);
+
+        if (card)
+        {
+            card->setScale(kCardViewScale);
+        }
+        else
+        {
+            // 素材缺失时保留降级卡面
+            card = CreateFallbackOfferCard(
+                offer,
+                handlePick);
+        }
+
+        if (!card)
+        {
+            holder->removeFromParent();
+
+            continue;
+        }
+
+        card->setPosition(Vec2::ZERO);
+
+        holder->addChild(card, 1);
+
+        // =====================================
+        // 卡牌依次入场
+        // =====================================
+
+        const float delay =
+            0.12f +
+            static_cast<float>(i) * 0.13f;
+
+        auto appear = Sequence::create(
+
+            DelayTime::create(delay),
+
+            Show::create(),
+
+            Spawn::create(
+
+                EaseBackOut::create(
+                    MoveTo::create(
+                        0.36f,
+                        Vec2(x, cardY))),
+
+                EaseBackOut::create(
+                    ScaleTo::create(
+                        0.36f,
+                        1.0f)),
+
+                FadeIn::create(0.25f),
+
+                nullptr),
+
+            nullptr);
+
+        holder->runAction(appear);
+    }
+
+    // =====================================
+    // 8. 空奖励提示
+    // =====================================
+
+    if (count == 0)
+    {
+        auto emptyLabel =
+            ui_helper::CreateLabel(
+                "本次没有可领取的卡牌",
+                22,
+                Color4B(215, 225, 235, 255));
+
+        emptyLabel->setPosition(
+            Vec2(centerX, cardY));
+
+        addChild(emptyLabel, 4);
+    }
+
+    // =====================================
+    // 9. 跳过奖励
+    // =====================================
+
+    auto skipButton = ui_helper::CreateButton(
+        count == 0 ? "继续冒险" : "跳过奖励",
+        Size(205, 55),
+
+        [this]()
+        {
+            if (callbacks_.on_skip_card)
+            {
+                callbacks_.on_skip_card();
+            }
+        });
+
+    skipButton->setPosition(
+        Vec2(centerX, origin.y + 78));
+
+    addChild(skipButton, 5);
+}
+
+void RewardScene::BuildCampRestView(
+    const cocos2d::Size& visible_size,
+    const cocos2d::Vec2& origin)
+{
+    // =====================================
+    // 1. 右侧营地操作面板
+    // =====================================
+
+    const float panelX =
+        origin.x + visible_size.width * 0.725f;
+
+    const float panelY =
+        origin.y + visible_size.height * 0.50f;
+
+    const float panelWidth = 540.0f;
+    const float panelHeight = 560.0f;
+
+    auto panel = Node::create();
+
+    panel->setPosition(
+        Vec2(panelX + 45, panelY));
+
+    addChild(panel, 3);
+
+    // 面板入场动画
+    panel->runAction(
+        EaseSineOut::create(
+            MoveTo::create(
+                0.38f,
+                Vec2(panelX, panelY))));
+
+    auto frame = DrawNode::create();
+
+    const float halfW = panelWidth * 0.5f;
+    const float halfH = panelHeight * 0.5f;
+
+    const Color4F gold(
+        0.78f, 0.62f, 0.35f, 0.95f);
+
+    // =====================================
+    // 2. 切角面板
+    // =====================================
+
+    Vec2 points[] =
+    {
+        Vec2(-halfW + 18, halfH),
+        Vec2(halfW - 18, halfH),
+        Vec2(halfW, halfH - 18),
+        Vec2(halfW, -halfH + 18),
+        Vec2(halfW - 18, -halfH),
+        Vec2(-halfW + 18, -halfH),
+        Vec2(-halfW, -halfH + 18),
+        Vec2(-halfW, halfH - 18)
+    };
+
+    frame->drawSolidPoly(
+        points,
+        8,
+        Color4F(
+            0.025f,
+            0.050f,
+            0.085f,
+            0.88f));
+
+    frame->drawPoly(
+        points,
+        8,
+        true,
+        gold);
+
+    // 标题分隔线
+    frame->drawSegment(
+        Vec2(-220, 166),
+        Vec2(220, 166),
+        0.8f,
+        gold);
+
+    // 遗物区域分隔线
+    frame->drawSegment(
+        Vec2(-220, 20),
+        Vec2(220, 20),
+        0.8f,
+        Color4F(
+            0.60f,
+            0.50f,
+            0.30f,
+            0.70f));
+
+    panel->addChild(frame, 0);
+
+    // =====================================
+    // 3. 营地标题
+    // =====================================
+
+    auto title = ui_helper::CreateLabel(
+        "灯塔营地",
+        36,
+        Color4B(255, 221, 148, 255));
+
+    title->setPosition(0, 235);
+
+    title->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(2, -2),
+        2);
+
+    panel->addChild(title, 2);
+
+    auto subtitle = ui_helper::CreateLabel(
+        "休整或领取一件遗物，只能选择一项",
+        16,
+        Color4B(200, 215, 230, 255));
+
+    subtitle->setPosition(0, 193);
+
+    panel->addChild(subtitle, 2);
+
+    // =====================================
+    // 4. 当前生命条
+    // =====================================
+
+    const float hpWidth = 380.0f;
+
+    const float ratio =
+        data_.max_hp > 0
+        ? std::clamp(
+            static_cast<float>(data_.hp) /
+            static_cast<float>(data_.max_hp),
+            0.0f,
+            1.0f)
+        : 0.0f;
+
+    auto hpDraw = DrawNode::create();
+
+    hpDraw->drawSolidRect(
+        Vec2(-hpWidth * 0.5f, 111),
+        Vec2(hpWidth * 0.5f, 137),
+        Color4F(0.03f, 0.08f, 0.09f, 1.0f));
+
+    hpDraw->drawRect(
+        Vec2(-hpWidth * 0.5f, 111),
+        Vec2(hpWidth * 0.5f, 137),
+        gold);
+
+    const float left =
+        -hpWidth * 0.5f + 3.0f;
+
+    const float usableWidth =
+        hpWidth - 6.0f;
+
+    if (ratio > 0.0f)
+    {
+        hpDraw->drawSolidRect(
+            Vec2(left, 114),
+            Vec2(
+                left + usableWidth * ratio,
+                134),
+            Color4F(
+                0.12f,
+                0.70f,
+                0.40f,
+                1.0f));
+    }
+
+    // =====================================
+    // 5. 预计恢复生命值
+    // =====================================
+
+    const int missingHp =
+        std::max(
+            0,
+            data_.max_hp - data_.hp);
+
+    const int actualHeal =
+        std::max(
+            0,
+            std::min(
+                missingHp,
+                data_.camp_heal_amount));
+
+    // 使用浅绿色显示休整后可恢复的部分
+    if (actualHeal > 0 && data_.max_hp > 0)
+    {
+        const float afterRatio =
+            std::clamp(
+                static_cast<float>(
+                    data_.hp + actualHeal) /
+                static_cast<float>(data_.max_hp),
+                0.0f,
+                1.0f);
+
+        hpDraw->drawSolidRect(
+            Vec2(
+                left + usableWidth * ratio,
+                114),
+
+            Vec2(
+                left + usableWidth * afterRatio,
+                134),
+
+            Color4F(
+                0.56f,
+                1.0f,
+                0.66f,
+                0.55f));
+    }
+
+    panel->addChild(hpDraw, 1);
+
+    auto hpText = ui_helper::CreateLabel(
+        "生命 " +
+        std::to_string(data_.hp) +
+        " / " +
+        std::to_string(data_.max_hp),
+        17,
+        Color4B::WHITE);
+
+    hpText->setPosition(0, 124);
+
+    hpText->enableShadow(
+        Color4B::BLACK,
+        Size(1, -1),
+        1);
+
+    panel->addChild(hpText, 2);
+
+    // =====================================
+    // 6. 休整按钮
+    // =====================================
+
+    std::string healText;
+
+    if (actualHeal > 0)
+    {
+        healText =
+            "休整    恢复 " +
+            std::to_string(actualHeal) +
+            " 点生命";
+    }
+    else if (data_.relic_offers.empty())
+    {
+        healText = "继续冒险";
+    }
+    else
+    {
+        healText = "生命已满";
+    }
+
+    auto healButton = ui_helper::CreateButton(
+        healText,
+        Size(330, 55),
+
+        [this]()
+        {
+            if (callbacks_.on_camp_heal)
+            {
+                callbacks_.on_camp_heal();
+            }
+        });
+
+    healButton->setPosition(Vec2(0, 69));
+
+    // 满血且还有遗物可领取时禁用回血按钮
+    // 避免同时满血且无遗物时无法离开营地
+    const bool canRest =
+        actualHeal > 0 ||
+        data_.relic_offers.empty();
+
+    healButton->setEnabled(canRest);
+
+    healButton->setBright(canRest);
+
+    healButton->setOpacity(
+        canRest ? 255 : 140);
+
+    panel->addChild(healButton, 3);
+
+    // =====================================
+    // 7. 遗物区域标题
+    // =====================================
+
+    auto relicTitle = ui_helper::CreateLabel(
+        "营地遗物",
+        21,
+        Color4B(255, 215, 135, 255));
+
+    relicTitle->setPosition(0, -8);
+
+    panel->addChild(relicTitle, 2);
+
+    // =====================================
+    // 8. 如果已经拥有全部营地遗物
+    // =====================================
+
+    if (data_.relic_offers.empty())
+    {
+        auto emptyText =
+            ui_helper::CreateLabel(
+                "已获得全部营地遗物",
+                20,
+                Color4B(170, 190, 205, 255));
+
+        emptyText->setPosition(0, -130);
+
+        panel->addChild(emptyText, 2);
+
+        return;
+    }
+
+    // =====================================
+    // 9. 创建遗物选项
+    // =====================================
+
+    for (std::size_t i = 0;
+        i < data_.relic_offers.size();
+        ++i)
+    {
+        const auto& relic =
+            data_.relic_offers[i];
+
+        const RelicId chosenId =
+            relic.id;
+
+        const float rowY =
+            -85.0f -
+            static_cast<float>(i) * 108.0f;
+
+        auto row = Node::create();
+
+        row->setPosition(0, rowY);
+
+        panel->addChild(row, 3);
+
+        // 遗物背景
+        auto rowBackground = DrawNode::create();
+
+        rowBackground->drawSolidRect(
+            Vec2(-235, -45),
+            Vec2(235, 45),
+            Color4F(
+                0.065f,
+                0.115f,
+                0.155f,
+                0.95f));
+
+        rowBackground->drawRect(
+            Vec2(-235, -45),
+            Vec2(235, 45),
+            Color4F(
+                0.42f,
+                0.49f,
+                0.50f,
+                0.85f));
+
+        row->addChild(rowBackground, 0);
+
+        // =====================================
+        // 遗物图标底座
+        // =====================================
+
+        auto iconBase = DrawNode::create();
+
+        iconBase->drawSolidCircle(
+            Vec2::ZERO,
+            31,
+            0,
+            48,
+            Color4F(
+                0.025f,
+                0.045f,
+                0.075f,
+                1.0f));
+
+        iconBase->drawCircle(
+            Vec2::ZERO,
+            31,
+            0,
+            48,
+            false,
+            gold);
+
+        iconBase->setPosition(-192, 0);
+
+        row->addChild(iconBase, 1);
+
+        // 使用已有遗物图集
+        auto icon =
+            CreateRelicAtlasIcon(relic.id);
+
+        if (icon)
+        {
+            icon->setPosition(-192, 0);
+
+            icon->setScale(1.05f);
+
+            row->addChild(icon, 2);
+
+            // 遗物轻微漂浮
+            auto floating = Sequence::create(
+
+                EaseSineInOut::create(
+                    MoveBy::create(
+                        1.2f,
+                        Vec2(0, 3))),
+
+                EaseSineInOut::create(
+                    MoveBy::create(
+                        1.2f,
+                        Vec2(0, -3))),
+
+                nullptr);
+
+            icon->runAction(
+                RepeatForever::create(floating));
+        }
+        else
+        {
+            auto fallbackIcon =
+                ui_helper::CreateLabel(
+                    "?",
+                    28,
+                    Color4B(255, 220, 150, 255));
+
+            fallbackIcon->setPosition(-192, 0);
+
+            row->addChild(fallbackIcon, 2);
+        }
+
+        // =====================================
+        // 遗物名称
+        // =====================================
+
+        auto name = ui_helper::CreateLabel(
+            relic.name,
+            19,
+            Color4B(255, 218, 140, 255));
+
+        name->setAnchorPoint(
+            Vec2(0.0f, 0.5f));
+
+        name->setPosition(-145, 20);
+
+        row->addChild(name, 2);
+
+        // =====================================
+        // 遗物效果
+        // =====================================
+
+        auto description =
+            ui_helper::CreateLabel(
+                relic.description,
+                14,
+                Color4B(210, 225, 238, 255));
+
+        description->setAnchorPoint(
+            Vec2(0.0f, 0.5f));
+
+        description->setDimensions(
+            240,
+            46);
+
+        description->setAlignment(
+            TextHAlignment::LEFT,
+            TextVAlignment::CENTER);
+
+        description->setPosition(-145, -13);
+
+        row->addChild(description, 2);
+
+        // =====================================
+        // 领取按钮
+        // =====================================
+
+        auto pickButton =
+            ui_helper::CreateButton(
+                "领取",
+                Size(108, 44),
+
+                [this, chosenId]()
+                {
+                    if (callbacks_.on_camp_relic)
+                    {
+                        callbacks_.on_camp_relic(
+                            chosenId);
+                    }
+                });
+
+        pickButton->setPosition(Vec2(165, 0));
+
+        row->addChild(pickButton, 3);
+    }
 }
