@@ -333,7 +333,7 @@ void BattleScene::RefreshFromSnapshot()
     else
     {
         hint_label_->setString(
-            "拖动手牌至目标或战场中央释放");
+            " ");
     }
 }
 
@@ -389,7 +389,7 @@ void BattleScene::RefreshPlayers()
                 static_cast<float>(i) * 230.0f
                 : 260.0f;
 
-            const float y = 420.0f;
+            const float y = 390.0f;
 
             CreatePlayerView(
                 player_views_[i],
@@ -1012,10 +1012,14 @@ void BattleScene::RefreshEnemies()
         const std::size_t count =
             snapshot_.enemies.size();
 
-        const float spacing = 280.0f;
+        const float spacing = 245.0f;
+
+        // 单个敌人时靠右，多个敌人时避免遮挡战斗日志
+        const float centerX =
+            count == 1 ? 960.0f : 855.0f;
 
         const float start_x =
-            855.0f -
+            centerX -
             (static_cast<float>(count) - 1.0f) *
             spacing * 0.5f;
 
@@ -1046,7 +1050,7 @@ void BattleScene::RefreshEnemies()
             view->setPosition(
                 start_x +
                 static_cast<float>(i) * spacing,
-                298.0f);
+                258.0f);
 
             enemy_area_->addChild(view);
 
@@ -1311,7 +1315,12 @@ void BattleScene::update(float dt)
 
     // 更新战斗事件队列
     UpdateBattleEvents(dt);
-
+    // 动画播放期间禁用结束回合按钮
+    if (hud_layer_)
+    {
+        hud_layer_->SetAnimationBusy(
+            IsPlayingBattleEvents());
+    }
     // 动画尚未播放完毕
     if (IsPlayingBattleEvents())
     {
@@ -1369,7 +1378,7 @@ void BattleScene::BindDrag()
     hand_layer_->SetDragCallbacks(std::move(callbacks));
     hand_layer_->SetPlayAnimationLayout(
         convertToWorldSpace(Vec2(640, 360)),
-        convertToWorldSpace(Vec2(1185, 140)));
+        convertToWorldSpace(Vec2(1185, 165)));
 }
 
 bool BattleScene::BeginDrag(CardInstanceId id)
@@ -1463,107 +1472,761 @@ bool BattleScene::BeginDrag(CardInstanceId id)
     return true;
 }
 
-bool BattleScene::MoveDrag(CardInstanceId id, const Vec2& world)
+bool BattleScene::MoveDrag(
+    CardInstanceId id,
+    const Vec2& world)
 {
-    if (!dragging_ || id != selected_card_id_ || !IsMyTurn()) return false;
-    const Vec2 point = convertToNodeSpace(world);
+    if (!dragging_ ||
+        id != selected_card_id_ ||
+        !IsMyTurn())
+    {
+        return false;
+    }
+
+    const Vec2 point =
+        convertToNodeSpace(world);
+
     aim_->clear();
+
     drag_target_ = 0;
-    const Color4F gold(1.0f, 0.82f, 0.42f, 0.95f);
-    const Color4F red(1.0f, 0.30f, 0.24f, 1.0f);
-    const Color4F green(0.33f, 0.98f, 0.67f, 1.0f);
-    auto frame = [this](const Rect& box, const Color4F& color) {
-        Vec2 a(box.getMinX(), box.getMinY());
-        Vec2 b(box.getMaxX(), box.getMaxY());
-        aim_->drawRect(a, b, color);
-        aim_->drawRect(a - Vec2(2, 2), b + Vec2(2, 2), color);
+
+    // =====================================
+    // 颜色配置
+    // =====================================
+
+    const Color4F gold(
+        1.0f, 0.82f, 0.36f, 1.0f);
+
+    const Color4F red(
+        1.0f, 0.23f, 0.16f, 1.0f);
+
+    const Color4F green(
+        0.28f, 1.0f, 0.65f, 1.0f);
+
+    // =====================================
+    // 绘制四角锁定标记
+    // =====================================
+
+    auto drawCorners =
+        [this](
+            const Rect& box,
+            const Color4F& color,
+            float length)
+        {
+            const float left = box.getMinX();
+            const float right = box.getMaxX();
+
+            const float bottom = box.getMinY();
+            const float top = box.getMaxY();
+
+            auto line =
+                [this, color](Vec2 a, Vec2 b)
+                {
+                    // 外层光晕
+                    aim_->drawSegment(
+                        a,
+                        b,
+                        4.0f,
+                        Color4F(
+                            color.r,
+                            color.g,
+                            color.b,
+                            0.18f));
+
+                    // 内层亮线
+                    aim_->drawSegment(
+                        a,
+                        b,
+                        1.6f,
+                        color);
+                };
+
+            // 左上角
+            line(
+                Vec2(left, top),
+                Vec2(left + length, top));
+
+            line(
+                Vec2(left, top),
+                Vec2(left, top - length));
+
+            // 右上角
+            line(
+                Vec2(right, top),
+                Vec2(right - length, top));
+
+            line(
+                Vec2(right, top),
+                Vec2(right, top - length));
+
+            // 左下角
+            line(
+                Vec2(left, bottom),
+                Vec2(left + length, bottom));
+
+            line(
+                Vec2(left, bottom),
+                Vec2(left, bottom + length));
+
+            // 右下角
+            line(
+                Vec2(right, bottom),
+                Vec2(right - length, bottom));
+
+            line(
+                Vec2(right, bottom),
+                Vec2(right, bottom + length));
         };
 
-    // 手势回调传世界坐标。将实际节点边界统一转换为场景坐标。
-    auto enemyBox = [this](EnemyView* view) {
-        const auto size = view->getContentSize();
-        const Vec2 a = convertToNodeSpace(view->convertToWorldSpace(Vec2::ZERO));
-        const Vec2 b = convertToNodeSpace(
-            view->convertToWorldSpace(Vec2(size.width, size.height)));
-        return Rect(a.x, a.y, b.x - a.x, b.y - a.y);
+    // =====================================
+    // 绘制角色脚底光圈
+    // =====================================
+
+    auto drawGroundRing =
+        [this](
+            const Rect& box,
+            const Color4F& color)
+        {
+            const Vec2 center(
+                box.getMidX(),
+                box.getMinY() + 2.0f);
+
+            const float radiusX =
+                box.size.width * 0.43f;
+
+            const float radiusY = 13.0f;
+
+            constexpr int segments = 64;
+
+            constexpr float pi = 3.14159265f;
+
+            Vec2 last(
+                center.x + radiusX,
+                center.y);
+
+            for (int i = 1; i <= segments; ++i)
+            {
+                const float angle =
+                    2.0f * pi * i / segments;
+
+                Vec2 next(
+                    center.x +
+                    radiusX * std::cos(angle),
+
+                    center.y +
+                    radiusY * std::sin(angle));
+
+                // 柔和外圈
+                aim_->drawSegment(
+                    last,
+                    next,
+                    5.0f,
+                    Color4F(
+                        color.r,
+                        color.g,
+                        color.b,
+                        0.10f));
+
+                // 中间光圈
+                aim_->drawSegment(
+                    last,
+                    next,
+                    2.5f,
+                    Color4F(
+                        color.r,
+                        color.g,
+                        color.b,
+                        0.35f));
+
+                // 核心亮线
+                aim_->drawSegment(
+                    last,
+                    next,
+                    1.1f,
+                    color);
+
+                last = next;
+            }
         };
 
-    const bool enemyCard = drag_type_ == TargetType::SingleEnemy;
-    const bool allyCard = drag_type_ == TargetType::AllyOrSelf;
+    // =====================================
+    // 获取敌人实际碰撞区域
+    // =====================================
+
+    auto enemyBox =
+        [this](EnemyView* view)
+        {
+            const auto size =
+                view->getContentSize();
+
+            const Vec2 a =
+                convertToNodeSpace(
+                    view->convertToWorldSpace(
+                        Vec2::ZERO));
+
+            const Vec2 b =
+                convertToNodeSpace(
+                    view->convertToWorldSpace(
+                        Vec2(size.width, size.height)));
+
+            return Rect(
+                a.x,
+                a.y,
+                b.x - a.x,
+                b.y - a.y);
+        };
+
+    const bool enemyCard =
+        drag_type_ == TargetType::SingleEnemy;
+
+    const bool allyCard =
+        drag_type_ == TargetType::AllyOrSelf;
+
+    // =====================================
+    // 非指定目标卡牌
+    // 例如格挡、增益、群体攻击
+    // =====================================
+
     if (!enemyCard && !allyCard)
     {
-        const Rect zone(310, 275, 650, 295);
-        const bool inside = zone.containsPoint(point);
-        frame(zone, inside ? green : gold);
-        if (drag_type_ == TargetType::Self) drag_target_ = local_player_id_;
-        if (inside && drag_type_ == TargetType::AllEnemies)
+        // 保留原来的战场释放范围
+        const Rect zone(
+            310,
+            275,
+            650,
+            295);
+
+        const bool inside =
+            zone.containsPoint(point);
+
+        const Color4F zoneColor =
+            inside ? green : gold;
+
+        // 进入释放区域后增加淡色背景
+        if (inside)
         {
-            for (std::size_t i = 0; i < enemy_views_.size(); ++i)
-                if (snapshot_.enemies[i].hp > 0) frame(enemyBox(enemy_views_[i]), red);
+            aim_->drawSolidRect(
+                Vec2(
+                    zone.getMinX(),
+                    zone.getMinY()),
+
+                Vec2(
+                    zone.getMaxX(),
+                    zone.getMaxY()),
+
+                Color4F(
+                    0.25f,
+                    0.85f,
+                    0.55f,
+                    0.045f));
         }
-        hint_label_->setString(inside ? "松开出牌" : "拖到中央金框内");
+
+        // 用四角代替完整矩形框
+        drawCorners(
+            zone,
+            zoneColor,
+            38.0f);
+
+        // 自身增益
+        if (drag_type_ == TargetType::Self)
+        {
+            drag_target_ = local_player_id_;
+
+            if (inside)
+            {
+                for (std::size_t i = 0;
+                    i < player_bounds_.size() &&
+                    i < snapshot_.players.size();
+                    ++i)
+                {
+                    if (snapshot_.players[i].id ==
+                        local_player_id_)
+                    {
+                        drawGroundRing(
+                            player_bounds_[i],
+                            green);
+
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 群体攻击
+        if (inside &&
+            drag_type_ == TargetType::AllEnemies)
+        {
+            for (std::size_t i = 0;
+                i < enemy_views_.size() &&
+                i < snapshot_.enemies.size();
+                ++i)
+            {
+                if (snapshot_.enemies[i].hp <= 0)
+                {
+                    continue;
+                }
+
+                const auto box =
+                    enemyBox(enemy_views_[i]);
+
+                drawGroundRing(box, red);
+
+                drawCorners(box, red, 20.0f);
+            }
+        }
+
+        hint_label_->setString(
+            inside
+            ? "松开出牌"
+            : "拖至战场中央");
+
         return inside;
     }
 
-    // on_begin 仅提供实例号，用首次移动时的横坐标定位手牌上沿。
+    // =====================================
+    // 获取实际手牌位置作为箭头起点
+    // =====================================
+
     if (!have_anchor_)
     {
-        arrow_start_ = Vec2(std::clamp(point.x, 145.0f, 1065.0f), 210.0f);
+        const std::string cardName =
+            "hand." + std::to_string(id);
+
+        auto* cardNode =
+            hand_layer_->getChildByName(cardName);
+
+        if (cardNode)
+        {
+            const auto size =
+                cardNode->getContentSize();
+
+            // 当前手牌悬停后会放大并向上移动
+            const Vec2 cardTop =
+                cardNode->convertToWorldSpace(
+                    Vec2(
+                        size.width * 0.5f,
+                        size.height));
+
+            arrow_start_ =
+                convertToNodeSpace(cardTop);
+
+            // 补偿悬停放大后的高度
+            arrow_start_.y += 105.0f;
+        }
+        else
+        {
+            // 未找到手牌时保留降级方案
+            arrow_start_ = Vec2(
+                std::clamp(
+                    point.x,
+                    145.0f,
+                    1065.0f),
+                210.0f);
+        }
+
         have_anchor_ = true;
     }
+
+    // =====================================
+    // 单体攻击：锁定敌人
+    // =====================================
+
+    Vec2 arrowEnd = point;
+
     if (enemyCard)
     {
-        for (std::size_t i = 0; i < enemy_views_.size(); ++i)
+        for (std::size_t i = 0;
+            i < enemy_views_.size() &&
+            i < snapshot_.enemies.size();
+            ++i)
         {
-            const auto& enemy = snapshot_.enemies[i];
-            if (enemy.hp <= 0) continue;
-            const auto box = enemyBox(enemy_views_[i]);
-            if (!box.containsPoint(point)) continue;
+            const auto& enemy =
+                snapshot_.enemies[i];
+
+            if (enemy.hp <= 0)
+            {
+                continue;
+            }
+
+            const Rect box =
+                enemyBox(enemy_views_[i]);
+
+            if (!box.containsPoint(point))
+            {
+                continue;
+            }
+
             drag_target_ = enemy.id;
-            frame(box, red);
+
+            // 脚底红色锁定光圈
+            drawGroundRing(box, red);
+
+            // 四角锁定提示
+            drawCorners(box, red, 22.0f);
+
+            // 箭头适当吸附到敌人身体中央
+            const Vec2 center(
+                box.getMidX(),
+                box.getMidY());
+
+            arrowEnd =
+                point * 0.35f +
+                center * 0.65f;
+
             break;
         }
+    }
+
+    // =====================================
+    // 选择自己或队友
+    // =====================================
+
+    else
+    {
+        for (std::size_t i = 0;
+            i < player_bounds_.size() &&
+            i < snapshot_.players.size();
+            ++i)
+        {
+            const auto& player =
+                snapshot_.players[i];
+
+            if (player.hp <= 0)
+            {
+                continue;
+            }
+
+            const Rect& box =
+                player_bounds_[i];
+
+            if (!box.containsPoint(point))
+            {
+                continue;
+            }
+
+            drag_target_ = player.id;
+
+            drawGroundRing(box, green);
+
+            drawCorners(box, green, 22.0f);
+
+            const Vec2 center(
+                box.getMidX(),
+                box.getMidY());
+
+            arrowEnd =
+                point * 0.35f +
+                center * 0.65f;
+
+            break;
+        }
+    }
+
+    // =====================================
+    // 绘制瞄准箭头
+    // =====================================
+
+    const bool valid =
+        drag_target_ != 0;
+
+    const Color4F arrowColor =
+        valid
+        ? (enemyCard ? red : green)
+        : gold;
+
+    DrawArrow(
+        arrowEnd,
+        arrowColor);
+
+    if (valid)
+    {
+        hint_label_->setString(
+            enemyCard
+            ? "松开攻击"
+            : "松开使用");
     }
     else
     {
-        for (std::size_t i = 0; i < player_bounds_.size(); ++i)
-        {
-            const auto& player = snapshot_.players[i];
-            if (player.hp <= 0 || !player_bounds_[i].containsPoint(point)) continue;
-            drag_target_ = player.id;
-            frame(player_bounds_[i], green);
-            break;
-        }
+        hint_label_->setString(
+            enemyCard
+            ? "拖向敌人"
+            : "拖向自己或队友");
     }
-    const bool valid = drag_target_ != 0;
-    DrawArrow(point, valid ? (enemyCard ? red : green) : gold);
-    hint_label_->setString(valid ? "松开出牌" :
-        (enemyCard ? "拖向存活的敌人" : "拖向自己或队友"));
+
     return valid;
 }
 
-void BattleScene::DrawArrow(Vec2 end, const Color4F& color)
+void BattleScene::DrawArrow(
+    Vec2 end,
+    const Color4F& color)
 {
     const Vec2 start = arrow_start_;
-    const float length = (end - start).length();
-    if (length < 12.0f) return;
-    Vec2 control = (start + end) * 0.5f;
-    control.y += std::min(95.0f, length * 0.28f);
-    const Vec2 direction = (end - control).getNormalized();
-    const Vec2 normal(-direction.y, direction.x);
-    const float head = std::min(20.0f, length * 0.24f);
-    const Vec2 base = end - direction * head;
-    Vec2 last = start;
-    for (int i = 1; i <= 32; ++i)
+
+    const Vec2 delta = end - start;
+
+    const float length = delta.length();
+
+    if (length < 18.0f)
     {
-        const float t = i / 32.0f;
-        const float u = 1.0f - t;
-        const Vec2 next = start * (u * u) + control * (2 * u * t) + base * (t * t);
-        aim_->drawSegment(last, next, 1.5f + t * 2.0f, color);
-        last = next;
+        return;
     }
-    const Vec2 wing = normal * (head * 0.55f);
-    aim_->drawTriangle(end, base + wing, base - wing, color);
+
+    // =====================================
+    // 1. 贝塞尔曲线控制点
+    // =====================================
+
+    Vec2 control =
+        (start + end) * 0.5f;
+
+    // 根据距离动态调整弯曲程度
+    const float bend =
+        std::min(
+            145.0f,
+            length * 0.32f);
+
+    control.y += bend;
+
+    // 接近垂直时增加横向弯曲
+    if (std::abs(delta.x) < 100.0f)
+    {
+        const float factor =
+            1.0f -
+            std::abs(delta.x) / 100.0f;
+
+        control.x +=
+            std::min(
+                65.0f,
+                length * 0.25f) * factor;
+    }
+
+    // =====================================
+    // 2. 箭头方向
+    // =====================================
+
+    Vec2 direction =
+        end - control;
+
+    if (direction.lengthSquared() < 0.001f)
+    {
+        direction = delta;
+    }
+
+    direction.normalize();
+
+    const Vec2 normal(
+        -direction.y,
+        direction.x);
+
+    const float headLength =
+        std::min(
+            27.0f,
+            length * 0.25f);
+
+    const float headWidth =
+        headLength * 0.58f;
+
+    const Vec2 base =
+        end - direction * headLength;
+
+    // =====================================
+    // 3. 曲线颜色
+    // =====================================
+
+    const Color4F shadowColor(
+        0.02f,
+        0.01f,
+        0.01f,
+        0.60f);
+
+    const Color4F glowColor(
+        color.r,
+        color.g,
+        color.b,
+        0.20f);
+
+    const Color4F highlightColor(
+        std::min(1.0f, color.r + 0.30f),
+        std::min(1.0f, color.g + 0.30f),
+        std::min(1.0f, color.b + 0.30f),
+        0.88f);
+
+    // =====================================
+    // 4. 计算贝塞尔曲线
+    // =====================================
+
+    constexpr int segments = 40;
+
+    Vec2 points[segments + 1];
+
+    for (int i = 0; i <= segments; ++i)
+    {
+        const float t =
+            static_cast<float>(i) / segments;
+
+        const float u = 1.0f - t;
+
+        points[i] =
+            start * (u * u) +
+            control * (2.0f * u * t) +
+            base * (t * t);
+    }
+
+    // =====================================
+    // 5. 外层阴影、光晕
+    // =====================================
+
+    for (int i = 1; i <= segments; ++i)
+    {
+        const float t =
+            static_cast<float>(i) / segments;
+
+        const float width =
+            1.5f + t * 3.5f;
+
+        aim_->drawSegment(
+            points[i - 1] + Vec2(1, -2),
+            points[i] + Vec2(1, -2),
+            width + 1.8f,
+            shadowColor);
+
+        aim_->drawSegment(
+            points[i - 1],
+            points[i],
+            width + 4.0f,
+            glowColor);
+    }
+
+    // =====================================
+    // 6. 箭身主体
+    // =====================================
+
+    for (int i = 1; i <= segments; ++i)
+    {
+        const float t =
+            static_cast<float>(i) / segments;
+
+        const float width =
+            1.5f + t * 3.5f;
+
+        aim_->drawSegment(
+            points[i - 1],
+            points[i],
+            width,
+            color);
+    }
+
+    // =====================================
+    // 7. 箭身高光
+    // =====================================
+
+    for (int i = 1; i <= segments; ++i)
+    {
+        aim_->drawSegment(
+            points[i - 1],
+            points[i],
+            0.85f,
+            highlightColor);
+    }
+
+    // =====================================
+    // 8. 沿曲线分布的引导光点
+    // =====================================
+
+    if (length > 120.0f)
+    {
+        for (int i = 6;
+            i < segments - 3;
+            i += 7)
+        {
+            const float t =
+                static_cast<float>(i) / segments;
+
+            const float radius =
+                2.5f + t * 2.0f;
+
+            aim_->drawSolidCircle(
+                points[i],
+                radius + 2.8f,
+                0,
+                16,
+                glowColor);
+
+            aim_->drawSolidCircle(
+                points[i],
+                radius,
+                0,
+                16,
+                highlightColor);
+        }
+    }
+
+    // =====================================
+    // 9. 箭头外层阴影
+    // =====================================
+
+    const Vec2 wing =
+        normal * headWidth;
+
+    const Vec2 left = base + wing;
+    const Vec2 right = base - wing;
+
+    aim_->drawTriangle(
+        end + Vec2(1, -2),
+        left + Vec2(1, -2),
+        right + Vec2(1, -2),
+        shadowColor);
+
+    // =====================================
+    // 10. 箭头光晕
+    // =====================================
+
+    aim_->drawTriangle(
+        end + direction * 3.0f,
+        left + normal * 4.0f,
+        right - normal * 4.0f,
+        glowColor);
+
+    // =====================================
+    // 11. 箭头主体
+    // =====================================
+
+    aim_->drawTriangle(
+        end,
+        left,
+        right,
+        color);
+
+    // 箭头内部高光
+    aim_->drawTriangle(
+        end - direction * 2.0f,
+        base + normal * (headWidth * 0.45f),
+        base - normal * (headWidth * 0.45f),
+        highlightColor);
+
+    // =====================================
+    // 12. 箭头起点光点
+    // =====================================
+
+    aim_->drawSolidCircle(
+        start,
+        10.0f,
+        0,
+        24,
+        glowColor);
+
+    aim_->drawSolidCircle(
+        start,
+        5.0f,
+        0,
+        24,
+        color);
+
+    aim_->drawSolidCircle(
+        start,
+        2.5f,
+        0,
+        16,
+        highlightColor);
 }
 
 bool BattleScene::DropCard(CardInstanceId id, const Vec2& world)
@@ -1614,7 +2277,7 @@ void BattleScene::ResetAim()
     else
     {
         hint_label_->setString(
-            "拖动手牌至目标或战场中央释放");
+            " ");
     }
 }
 

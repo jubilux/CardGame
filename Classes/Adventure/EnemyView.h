@@ -8,25 +8,31 @@
 #include "ui/CocosGUI.h"
 
 // 敌人头顶下一步行动意图预告视图（独立 Node，支持首领回合内变招即时刷新）。
-class IntentView : public cocos2d::Node {
- public:
+class IntentView : public cocos2d::Node 
+{
+public:
   static IntentView* Create();
 
   bool init() override;
   void Refresh(const IntentSnapshot& intent, bool enraged);
 
- private:
-  cocos2d::DrawNode* badge_draw_ = nullptr;
-  cocos2d::Sprite* icon_sprite_ = nullptr;
-  cocos2d::Label* intent_label_ = nullptr;
-  cocos2d::Label* target_label_ = nullptr;
+private:
+    // 意图背景及图标
+    cocos2d::DrawNode* badge_draw_ = nullptr;
+
+    // 行动意图文字
+    cocos2d::Label* intent_label_ = nullptr;
+
+    // 行动目标
+    cocos2d::Label* target_label_ = nullptr;
 };
 
 // 战斗界面中的单个敌人视图组件：
 // 展示敌人名称/立绘（缺图时程序绘制占位徽章）、血条、护盾、中毒层数、
 // 狂暴标记、头顶意图预告，以及选牌后作为合法目标的发光高亮与点击回调。
-class EnemyView : public cocos2d::Node {
- public:
+class EnemyView : public cocos2d::Node 
+{
+public:
   static EnemyView* Create(const EnemySnapshot& enemy, bool targetable,
                            std::function<void(EnemyId)> on_target_click);
 
@@ -47,7 +53,7 @@ class EnemyView : public cocos2d::Node {
   // 播放死亡动画
   void PlayDeathAnimation();
 
- private:
+private:
   void RebuildVisuals(const EnemySnapshot& enemy, bool targetable);
 
   EnemyId enemy_id_ = 0;
@@ -64,7 +70,23 @@ class EnemyView : public cocos2d::Node {
   cocos2d::Label* name_label_ = nullptr;
   cocos2d::Label* enrage_label_ = nullptr;
   cocos2d::Label* hp_label_ = nullptr;
-  cocos2d::Label* status_label_ = nullptr;
+  // 状态图标容器
+  cocos2d::Node* status_root_ = nullptr;
+
+  // 护盾状态
+  cocos2d::Node* block_root_ = nullptr;
+  cocos2d::Label* block_label_ = nullptr;
+
+  // 中毒状态
+  cocos2d::Node* poison_root_ = nullptr;
+  cocos2d::Label* poison_label_ = nullptr;
+
+  // 创建状态图标
+  void CreateStatusIcons();
+
+  // 刷新护盾及中毒状态
+  void UpdateStatusIcons(
+      const EnemySnapshot& enemy);
   cocos2d::Label* target_hint_label_ = nullptr;
   cocos2d::ui::Button* hit_button_ = nullptr;
   IntentView* intent_view_ = nullptr;

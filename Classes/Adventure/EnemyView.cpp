@@ -4,6 +4,7 @@
 #include <sstream>
 #include <string>
 #include <utility>
+#include <cmath>
 
 #include "UI/UIHelper.h"
 
@@ -14,8 +15,9 @@ namespace {
 // 普通敌人的立绘区域
 constexpr float kCardWidth = 220.0f;
 constexpr float kCardHeight = 218.0f;
-constexpr float kIntentWidth = 212.0f;
-constexpr float kIntentHeight = 44.0f;
+// 敌人头顶意图区域
+constexpr float kIntentWidth = 186.0f;
+constexpr float kIntentHeight = 46.0f;
 constexpr int kTargetPulseTag = 301;
 constexpr int kEnragePulseTag = 302;
 constexpr const char* kClickSfxPath = "ui/button/click.ogg";
@@ -91,6 +93,215 @@ std::string FormatIntentPrimary(const IntentSnapshot& intent) {
   return out.str();
 }
 
+// =========================================
+// 绘制护盾图标
+// =========================================
+
+void DrawShieldIcon(
+    cocos2d::DrawNode* draw,
+    cocos2d::Vec2 center,
+    float scale)
+{
+    using namespace cocos2d;
+
+    Vec2 points[] =
+    {
+        center + Vec2(-10, 8) * scale,
+        center + Vec2(0, 12) * scale,
+        center + Vec2(10, 8) * scale,
+        center + Vec2(9, -2) * scale,
+        center + Vec2(5, -8) * scale,
+        center + Vec2(0, -12) * scale,
+        center + Vec2(-5, -8) * scale,
+        center + Vec2(-9, -2) * scale
+    };
+
+    // 蓝色盾牌主体
+    draw->drawSolidPoly(
+        points,
+        8,
+        Color4F(0.12f, 0.46f, 0.85f, 1.0f));
+
+    // 银色外边框
+    draw->drawPoly(
+        points,
+        8,
+        true,
+        Color4F(0.75f, 0.92f, 1.0f, 1.0f));
+
+    // 中央高光
+    draw->drawSegment(
+        center + Vec2(0, 8) * scale,
+        center + Vec2(0, -7) * scale,
+        1.2f * scale,
+        Color4F(0.65f, 0.88f, 1.0f, 1.0f));
+
+    draw->drawSegment(
+        center + Vec2(-6, 3) * scale,
+        center + Vec2(6, 3) * scale,
+        1.2f * scale,
+        Color4F(0.65f, 0.88f, 1.0f, 1.0f));
+}
+
+// =========================================
+// 绘制毒液水滴
+// =========================================
+
+void DrawPoisonIcon(
+    cocos2d::DrawNode* draw,
+    cocos2d::Vec2 center,
+    float scale)
+{
+    using namespace cocos2d;
+
+    const Color4F green(
+        0.32f, 0.85f, 0.20f, 1.0f);
+
+    // 水滴上半部
+    draw->drawTriangle(
+        center + Vec2(0, 13) * scale,
+        center + Vec2(-8, 0) * scale,
+        center + Vec2(8, 0) * scale,
+        green);
+
+    // 水滴下半部
+    draw->drawSolidCircle(
+        center + Vec2(0, -3) * scale,
+        8.5f * scale,
+        0,
+        32,
+        green);
+
+    // 内层颜色
+    draw->drawSolidCircle(
+        center + Vec2(1, -4) * scale,
+        5.5f * scale,
+        0,
+        24,
+        Color4F(0.13f, 0.55f, 0.12f, 1.0f));
+
+    // 水滴高光
+    draw->drawSolidCircle(
+        center + Vec2(-3, 0) * scale,
+        2.3f * scale,
+        0,
+        16,
+        Color4F(0.80f, 1.0f, 0.65f, 1.0f));
+}
+
+// =========================================
+// 绘制攻击意图图标
+// =========================================
+
+void DrawAttackIcon(
+    cocos2d::DrawNode* draw,
+    cocos2d::Vec2 center,
+    float scale,
+    bool enraged)
+{
+    using namespace cocos2d;
+
+    const Color4F mainColor =
+        enraged
+        ? Color4F(1.0f, 0.38f, 0.08f, 1.0f)
+        : Color4F(1.0f, 0.24f, 0.18f, 1.0f);
+
+    // 菱形主体
+    Vec2 diamond[] =
+    {
+        center + Vec2(0, 13) * scale,
+        center + Vec2(11, 0) * scale,
+        center + Vec2(0, -13) * scale,
+        center + Vec2(-11, 0) * scale
+    };
+
+    draw->drawSolidPoly(
+        diamond,
+        4,
+        mainColor);
+
+    draw->drawPoly(
+        diamond,
+        4,
+        true,
+        Color4F(1.0f, 0.75f, 0.45f, 1.0f));
+
+    // 中央警示标记
+    draw->drawSegment(
+        center + Vec2(0, 6) * scale,
+        center + Vec2(0, -1) * scale,
+        1.8f * scale,
+        Color4F::WHITE);
+
+    draw->drawSolidCircle(
+        center + Vec2(0, -6) * scale,
+        1.8f * scale,
+        0,
+        16,
+        Color4F::WHITE);
+
+    // 狂暴状态额外光效
+    if (enraged)
+    {
+        draw->drawCircle(
+            center,
+            15.0f * scale,
+            0,
+            32,
+            false,
+            Color4F(1.0f, 0.72f, 0.18f, 1.0f));
+    }
+}
+
+// =========================================
+// 绘制群体攻击图标
+// =========================================
+
+void DrawAoeIcon(
+    cocos2d::DrawNode* draw,
+    cocos2d::Vec2 center,
+    float scale)
+{
+    using namespace cocos2d;
+
+    constexpr float pi = 3.14159265f;
+
+    const Color4F orange(
+        1.0f, 0.58f, 0.12f, 1.0f);
+
+    // 中心发光区域
+    draw->drawSolidCircle(
+        center,
+        6.0f * scale,
+        0,
+        24,
+        orange);
+
+    draw->drawSolidCircle(
+        center,
+        3.0f * scale,
+        0,
+        16,
+        Color4F(1.0f, 0.91f, 0.50f, 1.0f));
+
+    // 向四周放射
+    for (int i = 0; i < 8; ++i)
+    {
+        const float angle =
+            i * pi / 4.0f;
+
+        const Vec2 direction(
+            std::cos(angle),
+            std::sin(angle));
+
+        draw->drawSegment(
+            center + direction * (8.0f * scale),
+            center + direction * (13.0f * scale),
+            1.4f * scale,
+            orange);
+    }
+}
+
 std::string FormatIntentTarget(const IntentSnapshot& intent) {
   if (intent.type == IntentType::Defend) {
     return "目标：自身";
@@ -116,76 +327,287 @@ IntentView* IntentView::Create() {
   return nullptr;
 }
 
-bool IntentView::init() {
-  if (!cocos2d::Node::init()) {
-    return false;
-  }
-  setContentSize(cocos2d::Size(kIntentWidth, kIntentHeight));
-  setAnchorPoint(cocos2d::Vec2(0.5f, 0.5f));
+bool IntentView::init()
+{
+    using namespace cocos2d;
 
-  badge_draw_ = cocos2d::DrawNode::create();
-  addChild(badge_draw_, 0);
+    if (!Node::init())
+    {
+        return false;
+    }
 
-  intent_label_ = ui_helper::CreateLabel("", 15.0f, cocos2d::Color4B::WHITE);
-  intent_label_->setPosition(cocos2d::Vec2(kIntentWidth * 0.5f + 10.0f,
-                                           kIntentHeight * 0.68f));
-  addChild(intent_label_, 2);
+    setContentSize(
+        Size(kIntentWidth, kIntentHeight));
 
-  target_label_ = ui_helper::CreateLabel(
-      "", 11.5f, cocos2d::Color4B(241, 245, 249, 235));
-  target_label_->setPosition(cocos2d::Vec2(kIntentWidth * 0.5f + 10.0f,
-                                           kIntentHeight * 0.27f));
-  addChild(target_label_, 2);
-  return true;
+    setAnchorPoint(
+        Vec2(0.5f, 0.5f));
+
+    // 意图背景及图标
+    badge_draw_ = DrawNode::create();
+
+    addChild(badge_draw_, 0);
+
+    // 主要意图文字
+    intent_label_ = ui_helper::CreateLabel(
+        "",
+        17.0f,
+        Color4B::WHITE);
+
+    intent_label_->setPosition(
+        Vec2(108, 32));
+
+    intent_label_->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(2, -2),
+        2);
+
+    addChild(intent_label_, 2);
+
+    // 目标提示文字
+    target_label_ = ui_helper::CreateLabel(
+        "",
+        12.0f,
+        Color4B(215, 220, 235, 255));
+
+    target_label_->setPosition(
+        Vec2(108, 13));
+
+    target_label_->enableShadow(
+        Color4B(0, 0, 0, 230),
+        Size(1, -1),
+        1);
+
+    addChild(target_label_, 2);
+
+    return true;
 }
 
-void IntentView::Refresh(const IntentSnapshot& intent, bool enraged) {
-  badge_draw_->clear();
-  if (icon_sprite_ != nullptr) {
-    icon_sprite_->removeFromParent();
-    icon_sprite_ = nullptr;
-  }
+void IntentView::Refresh(
+    const IntentSnapshot& intent,
+    bool enraged)
+{
+    using namespace cocos2d;
 
-  const cocos2d::Color4F fill = IntentFillColor(intent.type);
-  const cocos2d::Color4F border =
-      enraged ? cocos2d::Color4F(1.0f, 0.84f, 0.25f, 1.0f)
-              : cocos2d::Color4F(0.95f, 0.97f, 1.0f, 0.85f);
-  badge_draw_->drawSolidRect(cocos2d::Vec2(0.0f, 0.0f),
-                             cocos2d::Vec2(kIntentWidth, kIntentHeight), fill);
-  badge_draw_->drawRect(cocos2d::Vec2(0.0f, 0.0f),
-                        cocos2d::Vec2(kIntentWidth, kIntentHeight), border);
+    badge_draw_->clear();
 
-  const std::string icon_path =
-      (intent.type == IntentType::Defend) ? "res/icons/block.png"
-                                          : "res/icons/attack.png";
-  if (cocos2d::FileUtils::getInstance()->isFileExist(icon_path)) {
-    icon_sprite_ = cocos2d::Sprite::create(icon_path);
-    if (icon_sprite_ != nullptr) {
-      const auto size = icon_sprite_->getContentSize();
-      const float max_side = std::max(size.width, size.height);
-      if (max_side > 0.0f) {
-        icon_sprite_->setScale(24.0f / max_side);
-      }
-      icon_sprite_->setPosition(cocos2d::Vec2(20.0f, kIntentHeight * 0.5f));
-      addChild(icon_sprite_, 2);
+    const Color4F accent =
+        IntentFillColor(intent.type);
+
+    const Vec2 iconCenter(23, 23);
+
+    // =====================================
+    // 1. 半透明深色背景
+    // =====================================
+
+    const Color4F background(
+        0.035f, 0.045f, 0.075f, 0.90f);
+
+    // 两端斜切的悬浮标识
+    Vec2 panel[] =
+    {
+        Vec2(8, 0),
+        Vec2(178, 0),
+        Vec2(186, 8),
+        Vec2(186, 38),
+        Vec2(178, 46),
+        Vec2(8, 46),
+        Vec2(0, 38),
+        Vec2(0, 8)
+    };
+
+    badge_draw_->drawSolidPoly(
+        panel,
+        8,
+        background);
+
+    // 金属边缘
+    badge_draw_->drawPoly(
+        panel,
+        8,
+        true,
+        enraged
+        ? Color4F(1.0f, 0.68f, 0.20f, 1.0f)
+        : Color4F(0.55f, 0.48f, 0.34f, 0.85f));
+
+    // 底部状态颜色线
+    badge_draw_->drawSegment(
+        Vec2(14, 2),
+        Vec2(172, 2),
+        1.3f,
+        accent);
+
+    // =====================================
+    // 2. 图标底座
+    // =====================================
+
+    badge_draw_->drawSolidCircle(
+        iconCenter,
+        18,
+        0,
+        40,
+        Color4F(
+            accent.r,
+            accent.g,
+            accent.b,
+            0.22f));
+
+    badge_draw_->drawCircle(
+        iconCenter,
+        17,
+        0,
+        40,
+        false,
+        Color4F(
+            accent.r,
+            accent.g,
+            accent.b,
+            0.90f));
+
+    // =====================================
+    // 3. 不同类型的意图图标
+    // =====================================
+
+    Color4B textColor =
+        Color4B::WHITE;
+
+    switch (intent.type)
+    {
+        case IntentType::Attack:
+
+            DrawAttackIcon(
+                badge_draw_,
+                iconCenter,
+                1.0f,
+                false);
+
+            textColor =
+                Color4B(255, 130, 115, 255);
+
+            break;
+
+        case IntentType::Defend:
+
+            DrawShieldIcon(
+                badge_draw_,
+                iconCenter,
+                1.05f);
+
+            textColor =
+                Color4B(135, 205, 255, 255);
+
+            break;
+
+        case IntentType::PoisonAttack:
+
+            DrawPoisonIcon(
+                badge_draw_,
+                iconCenter,
+                1.0f);
+
+            textColor =
+                Color4B(145, 240, 105, 255);
+
+            break;
+
+        case IntentType::AoeAttack:
+
+            DrawAoeIcon(
+                badge_draw_,
+                iconCenter,
+                1.0f);
+
+            textColor =
+                Color4B(255, 185, 90, 255);
+
+            break;
+
+        case IntentType::BuffAttack:
+
+            DrawAttackIcon(
+                badge_draw_,
+                iconCenter,
+                1.0f,
+                true);
+
+            textColor =
+                Color4B(255, 100, 65, 255);
+
+            break;
     }
-  } else {
-    badge_draw_->drawSolidCircle(cocos2d::Vec2(20.0f, kIntentHeight * 0.5f),
-                                 9.5f, 0.0f, 20, border);
-  }
 
-  intent_label_->setString(FormatIntentPrimary(intent));
-  target_label_->setString(FormatIntentTarget(intent));
+    // =====================================
+    // 4. 刷新意图文字
+    // =====================================
 
-  stopActionByTag(kEnragePulseTag);
-  setScale(1.0f);
-  if (enraged || intent.type == IntentType::BuffAttack) {
-    auto* pulse = cocos2d::RepeatForever::create(cocos2d::Sequence::create(
-        cocos2d::ScaleTo::create(0.45f, 1.055f),
-        cocos2d::ScaleTo::create(0.45f, 1.0f), nullptr));
-    pulse->setTag(kEnragePulseTag);
-    runAction(pulse);
-  }
+    intent_label_->setString(
+        FormatIntentPrimary(intent));
+
+    intent_label_->setTextColor(
+        textColor);
+
+    target_label_->setString(
+        FormatIntentTarget(intent));
+
+    // 防止较长的意图文字超出背景
+    auto fitLabel =
+        [](Label* label, float maxWidth)
+        {
+            label->setScale(1.0f);
+
+            const float width =
+                label->getContentSize().width;
+
+            if (width > maxWidth)
+            {
+                label->setScale(
+                    maxWidth / width);
+            }
+        };
+
+    fitLabel(intent_label_, 132.0f);
+    fitLabel(target_label_, 132.0f);
+
+    // =====================================
+    // 5. Boss 狂暴呼吸动画
+    // =====================================
+
+    const bool pulseNeeded =
+        enraged ||
+        intent.type == IntentType::BuffAttack;
+
+    if (pulseNeeded)
+    {
+        // 避免每次刷新快照都重启动画
+        if (!getActionByTag(kEnragePulseTag))
+        {
+            auto pulse = RepeatForever::create(
+                Sequence::create(
+
+                    EaseSineInOut::create(
+                        ScaleTo::create(
+                            0.45f,
+                            1.055f)),
+
+                    EaseSineInOut::create(
+                        ScaleTo::create(
+                            0.45f,
+                            1.0f)),
+
+                    nullptr));
+
+            pulse->setTag(
+                kEnragePulseTag);
+
+            runAction(pulse);
+        }
+    }
+    else
+    {
+        stopActionByTag(
+            kEnragePulseTag);
+
+        setScale(1.0f);
+    }
 }
 
 EnemyView* EnemyView::Create(const EnemySnapshot& enemy, bool targetable,
@@ -507,20 +929,8 @@ bool EnemyView::InitWithSnapshot(
     // 8. 护盾与中毒状态
     // =====================================
 
-    status_label_ = ui_helper::CreateLabel(
-        "",
-        15.0f,
-        Color4B(210, 231, 255, 255));
-
-    status_label_->setPosition(
-        Vec2(centerX, -45.0f));
-
-    status_label_->enableShadow(
-        Color4B(0, 0, 0, 220),
-        Size(1, -1),
-        1);
-
-    addChild(status_label_, 5);
+    // 创建护盾与中毒图标
+    CreateStatusIcons();
 
     // =====================================
     // 9. 攻击目标提示
@@ -751,40 +1161,7 @@ void EnemyView::RebuildVisuals(
     // 4. 护盾、中毒状态
     // =====================================
 
-    std::string status;
-
-    if (enemy.block > 0)
-    {
-        status += "护盾 " +
-            std::to_string(enemy.block);
-    }
-
-    if (enemy.poison > 0)
-    {
-        if (!status.empty())
-        {
-            status += "    ";
-        }
-
-        status += "中毒 " +
-            std::to_string(enemy.poison);
-    }
-
-    status_label_->setString(status);
-
-    status_label_->setVisible(
-        alive && !status.empty());
-
-    if (enemy.poison > 0 && enemy.block == 0)
-    {
-        status_label_->setTextColor(
-            Color4B(133, 235, 105, 255));
-    }
-    else
-    {
-        status_label_->setTextColor(
-            Color4B(175, 220, 255, 255));
-    }
+    UpdateStatusIcons(enemy);
 
     // =====================================
     // 5. 目标高亮
@@ -854,7 +1231,7 @@ void EnemyView::PlayDeathAnimation()
 
     hp_draw_->setVisible(false);
     hp_label_->setVisible(false);
-    status_label_->setVisible(false);
+    status_root_->setVisible(false);
     name_label_->setVisible(false);
 
     card_draw_->clear();
@@ -890,4 +1267,202 @@ void EnemyView::PlayDeathAnimation()
                 }),
 
             nullptr));
+}
+
+// =========================================
+// 创建敌人状态图标
+// =========================================
+
+void EnemyView::CreateStatusIcons()
+{
+    using namespace cocos2d;
+
+    const float centerX =
+        getContentSize().width * 0.5f;
+
+    status_root_ = Node::create();
+
+    status_root_->setPosition(
+        Vec2(centerX, -46.0f));
+
+    addChild(status_root_, 5);
+
+    // =====================================
+    // 护盾状态
+    // =====================================
+
+    block_root_ = Node::create();
+
+    status_root_->addChild(block_root_);
+
+    auto blockDraw = DrawNode::create();
+
+    // 深色底座
+    blockDraw->drawSolidCircle(
+        Vec2(-10, 0),
+        12,
+        0,
+        32,
+        Color4F(0.03f, 0.08f, 0.15f, 0.85f));
+
+    DrawShieldIcon(
+        blockDraw,
+        Vec2(-10, 0),
+        0.78f);
+
+    block_root_->addChild(blockDraw);
+
+    block_label_ = ui_helper::CreateLabel(
+        "0",
+        17.0f,
+        Color4B(145, 215, 255, 255));
+
+    block_label_->setAnchorPoint(
+        Vec2(0, 0.5f));
+
+    block_label_->setPosition(5, 0);
+
+    block_label_->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(1, -1),
+        1);
+
+    block_root_->addChild(block_label_);
+
+    block_root_->setVisible(false);
+
+    // =====================================
+    // 中毒状态
+    // =====================================
+
+    poison_root_ = Node::create();
+
+    status_root_->addChild(poison_root_);
+
+    auto poisonDraw = DrawNode::create();
+
+    poisonDraw->drawSolidCircle(
+        Vec2(-10, 0),
+        12,
+        0,
+        32,
+        Color4F(0.04f, 0.12f, 0.03f, 0.85f));
+
+    DrawPoisonIcon(
+        poisonDraw,
+        Vec2(-10, 0),
+        0.78f);
+
+    poison_root_->addChild(poisonDraw);
+
+    poison_label_ = ui_helper::CreateLabel(
+        "0",
+        17.0f,
+        Color4B(145, 255, 105, 255));
+
+    poison_label_->setAnchorPoint(
+        Vec2(0, 0.5f));
+
+    poison_label_->setPosition(5, 0);
+
+    poison_label_->enableShadow(
+        Color4B(0, 0, 0, 255),
+        Size(1, -1),
+        1);
+
+    poison_root_->addChild(poison_label_);
+
+    poison_root_->setVisible(false);
+}
+
+// =========================================
+// 更新敌人状态图标
+// =========================================
+
+void EnemyView::UpdateStatusIcons(
+    const EnemySnapshot& enemy)
+{
+    using namespace cocos2d;
+
+    const bool alive =
+        enemy.hp > 0;
+
+    const bool hasBlock =
+        alive && enemy.block > 0;
+
+    const bool hasPoison =
+        alive && enemy.poison > 0;
+
+    status_root_->setVisible(
+        hasBlock || hasPoison);
+
+    // 状态变化时的弹跳动画
+    auto updateIcon =
+        [](Node* root,
+            Label* label,
+            int value,
+            bool visible)
+        {
+            const std::string text =
+                std::to_string(value);
+
+            const bool changed =
+                label->getString() != text;
+
+            root->setVisible(visible);
+
+            label->setString(text);
+
+            if (visible && changed)
+            {
+                root->stopActionByTag(5101);
+
+                root->setScale(1.0f);
+
+                auto pulse = Sequence::create(
+
+                    EaseSineOut::create(
+                        ScaleTo::create(
+                            0.10f,
+                            1.22f)),
+
+                    EaseBackOut::create(
+                        ScaleTo::create(
+                            0.18f,
+                            1.0f)),
+
+                    nullptr);
+
+                pulse->setTag(5101);
+
+                root->runAction(pulse);
+            }
+        };
+
+    updateIcon(
+        block_root_,
+        block_label_,
+        enemy.block,
+        hasBlock);
+
+    updateIcon(
+        poison_root_,
+        poison_label_,
+        enemy.poison,
+        hasPoison);
+
+    // 两个状态同时存在时左右排列
+    if (hasBlock && hasPoison)
+    {
+        block_root_->setPosition(-30, 0);
+
+        poison_root_->setPosition(30, 0);
+    }
+    else
+    {
+        // 仅有一种状态时居中显示
+        block_root_->setPosition(0, 0);
+
+        poison_root_->setPosition(0, 0);
+    }
 }

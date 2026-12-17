@@ -15,41 +15,71 @@ public:
 
     bool init() override;
 
+    // 根据战斗快照刷新界面
     void Refresh(
         const BattleSnapshot& snapshot,
         PlayerId local_player_id);
 
+    // 注册按钮回调
     void SetCallbacks(
         std::function<void()> on_end_turn,
         std::function<void()> on_menu,
         std::function<void()> on_restart);
 
+    // 设置战斗动画播放状态
+    void SetAnimationBusy(bool busy);
+
 private:
+    // 创建顶部背景
     void CreateBackground();
 
+    // 创建状态文字
     void CreateLabels();
 
+    // 创建操作按钮
     void CreateButtons();
 
-    cocos2d::Label* round_label_ = nullptr;
+    // 创建能量球
+    void CreateEnergyOrb();
 
+    // 创建抽牌堆和弃牌堆
+    void CreatePileIcons();
+
+    // 刷新能量球
+    void UpdateEnergy(int energy);
+
+    // 更新结束回合按钮
+    void UpdateEndTurnButton();
+
+    // 回合信息
+    cocos2d::Label* round_label_ = nullptr;
     cocos2d::Label* turn_label_ = nullptr;
 
+    // 玩家状态
     std::array<cocos2d::Label*, 2> player_labels_{};
 
+    // 抽牌堆、弃牌堆
     cocos2d::Label* draw_label_ = nullptr;
-
     cocos2d::Label* discard_label_ = nullptr;
 
+    // 能量球
+    cocos2d::Node* energy_root_ = nullptr;
+    cocos2d::DrawNode* energy_orb_ = nullptr;
+    cocos2d::Label* energy_label_ = nullptr;
+
+    int last_energy_ = -1;
+
+    // 操作按钮
     cocos2d::ui::Button* end_turn_button_ = nullptr;
-
     cocos2d::ui::Button* menu_button_ = nullptr;
-
     cocos2d::ui::Button* restart_button_ = nullptr;
 
+    // 按钮状态
+    bool my_turn_ = false;
+    bool animation_busy_ = false;
+
+    // 回调函数
     std::function<void()> on_end_turn_;
-
     std::function<void()> on_menu_;
-
     std::function<void()> on_restart_;
 };
