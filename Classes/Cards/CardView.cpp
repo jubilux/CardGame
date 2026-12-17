@@ -62,6 +62,48 @@ bool Picture(Node* parent, const std::string& path, Vec2 center, Size size,
     return true;
 }
 
+// 原图的羊皮纸与卡框共用纹理。按 530×742 的设计坐标重排上下框，
+// 再沿卷边轮廓取出横幅，避免把原来横幅下方的黑底盖到插画上。
+bool AddFrame(Node* body) {
+    auto* frame = Sprite::create("ui/cards/frame.png");
+    if (!frame) return false;
+    struct Edge { float x, top, bottom; };
+    std::vector<V3F_C4B_T2F> vertices;
+    std::vector<unsigned short> indices;
+    auto strip = [&](std::initializer_list<Edge> edges, float y, float scale) {
+        bool first = true;
+        for (const auto& edge : edges) {
+            for (float v : {edge.top, edge.bottom}) {
+                vertices.push_back({{edge.x, 742 - y - v * scale, 0},
+                                    Color4B::WHITE, {edge.x / 530, v / 742}});
+            }
+            if (!first) {
+                const int base = static_cast<int>(vertices.size()) - 4;
+                for (int i : {0, 1, 2, 2, 1, 3}) indices.push_back(base + i);
+            }
+            first = false;
+        }
+    };
+    strip({{0, 0, 340}, {530, 0, 340}}, 0, 432.f / 340);
+    strip({{0, 482, 742}, {530, 482, 742}}, 742 - 742 * (311.f / 260), 311.f / 260);
+    strip({{19,403,407}, {43,388,465}, {56,377,458}, {91,363,446},
+           {99,360,436}, {175,348,429}, {265,344,426}, {355,348,429},
+           {431,360,436}, {439,363,446}, {474,377,458}, {487,388,465},
+           {511,403,407}}, -323, 1);
+    PolygonInfo mesh;
+    mesh.setTriangles({vertices.data(), indices.data(), static_cast<unsigned>(vertices.size()),
+                       static_cast<unsigned>(indices.size())});
+    frame->setPolygonInfo(mesh); // Sprite 保存网格副本
+    frame->setAnchorPoint(Vec2::ZERO);
+    frame->setPosition(-15, -21);
+    frame->setName("frame.png");
+    body->addChild(frame);
+    auto* divider = LayerColor::create({176,130,69,255}, 474, 5);
+    divider->setPosition(13, 289);
+    body->addChild(divider);
+    return true;
+}
+
 bool AddPlate(Node* body, const CardInfo& info) {
     const bool attack = info.type == CardType::Attack;
     std::string title = attack ? "攻击" : info.type == CardType::Skill ? "技能" : "能力";
@@ -240,13 +282,13 @@ CardView* CardView::Build(CardId id, bool playable, bool selected,
     const auto path = std::string("artwork/") + (id < 10 ? "0" : "") +
                       std::to_string(id) + (id == 1 ? ".jpg" : ".png");
     const float focus = (id == 1 || id == 10) ? 1.f : id == 5 ? .82f : .5f;
-    if (!Picture(body, path, {250, 502}, {467, 350}, focus) ||
-        !Picture(body, "frame.png", kCenter, {530, 742}) ||
+    if (!Picture(body, path, {250, 446}, {474, 335}, focus) ||
+        !AddFrame(body) ||
         !Picture(body, "cost_gem.png", {56, 644}, {134, 138}) ||
         !AddPlate(body, *it) || !Description(body, it->description)) return nullptr;
     auto* cost = Text(body, std::to_string(it->cost), "Heavy", 76, {56, 648},
                       {242, 248, 255}, 84);
-    if (!cost || !Text(body, it->name, "Heavy", 49, {250, 338},
+    if (!cost || !Text(body, it->name, "Heavy", 49, {275, 653},
                        {51, 24, 12}, 350)) return nullptr;
     cost->enableShadow(Color4B::BLACK, {1, -2});
     auto* texture = RimTexture();
@@ -272,8 +314,8 @@ void CardView::ApplyVisualState(Focus focus, bool expanded, bool playable, bool 
     cost_->setColor(insufficient ? Color3B(255, 85, 66) : Color3B(242, 248, 255));
     // 外层的位置和基础比例由调用方控制，交互只改内部节点。
     if (expanded != expanded_ || (expanded && focus != focus_)) {
-        const float scale = expanded ? (pressed ? 1.44f : 1.5f) : 1.f;
-        const float lift = expanded ? (pressed ? 213.5f : 227.5f) : 0.f;
+        const float scale = expanded ? kPreviewHeight / kHandHeight * (pressed ? .96f : 1.f) : 1.f;
+        const float lift = expanded ? (kPreviewLift - (pressed ? 6 : 0)) * 700 / kHandHeight : 0.f;
         const float duration = pressed ? .06f : .14f;
         visual_root_->stopAllActions();
         visual_root_->runAction(EaseSineOut::create(ScaleTo::create(duration, scale)));

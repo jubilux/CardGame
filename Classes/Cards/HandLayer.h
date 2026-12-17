@@ -65,6 +65,7 @@ private:
         CardView* view;
         TargetType target;
         int cost;
+        cocos2d::Rect home;
     };
     Slot* Find(CardInstanceId id);
     CardInstanceId Pick(const cocos2d::Vec2& world);

@@ -24,6 +24,10 @@ public:
 
 private:
     friend class HandLayer;
+    static constexpr float kHandHeight = 147;
+    static constexpr float kPreviewHeight = 300;
+    // BattleScene 的箭头取外层节点上沿再加 105，余下的抬升交给内层。
+    static constexpr float kPreviewLift = 105 - (kPreviewHeight - kHandHeight) / 2;
 
     static CardView* Build(CardId id, bool playable, bool selected,
                            std::function<void()> click, bool standalone);
