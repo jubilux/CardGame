@@ -8,7 +8,7 @@
 
 namespace {
 
-// 返回按玩家 ID 排序后当前所有存活玩家的 ID 列表。
+// 保持战斗快照中的玩家顺序。
 std::vector<PlayerId> AlivePlayerIds(
     const std::vector<PlayerSnapshot>& players) {
   std::vector<PlayerId> alive;
@@ -219,16 +219,34 @@ IntentSnapshot BossEnemy::ChooseIntent(
 }
 
 std::optional<IntentSnapshot> BossEnemy::OnStatusChanged(
-    EnemySnapshot& self, int /*round*/,
+    EnemySnapshot& self, int round,
     const std::vector<PlayerSnapshot>& players) const {
-  constexpr int kBossEnragedDamage = 10;
   // 幂等保护：仅在首领存活、尚未狂暴且生命首次降至 <= 50% 时即时变招。
   if (self.hp <= 0 || self.enraged || self.hp * 2 > self.max_hp) {
     return std::nullopt;
   }
   self.enraged = true;
-  return enemy_ai::MakeBuffAttack(kBossEnragedDamage,
-                                  SelectFirstAlive(players), "Enraged Strike");
+  // 双人时需要完整快照中的行动者。返回空值让本次刷新继续调用阵容回调。
+  if (players.size() > 1) return std::nullopt;
+  return ChooseIntent(self, round, players);
+}
+
+std::optional<IntentSnapshot> BossEnemy::OnFormationChanged(
+    const EnemySnapshot& self, const BattleSnapshot& battle) const {
+  if (self.hp <= 0 || !self.enraged || self.intent.type == IntentType::BuffAttack) {
+    return std::nullopt;
+  }
+  // 只在变招时锁定出牌者。敌方阶段由毒伤触发时沿用首个存活目标。
+  auto intent = ChooseIntent(self, battle.round, battle.players);
+  if (battle.phase == BattlePhase::PlayerTurn) {
+    for (const auto& player : battle.players) {
+      if (player.id == battle.active_player_id && player.hp > 0) {
+        intent.target_player_id = player.id;
+        break;
+      }
+    }
+  }
+  return intent;
 }
 
 IntentSnapshot LurkerEnemy::ChooseIntent(
@@ -310,16 +328,26 @@ std::optional<IntentSnapshot> MirrorKnightEnemy::OnFormationChanged(
 
 IntentSnapshot TidePriestEnemy::ChooseIntent(
     const EnemySnapshot&, int round, const std::vector<PlayerSnapshot>& players) const {
-  auto intent = enemy_ai::MakeAttack(4, SelectRotatingAlive(players, round));
-  if ((round + 1) % kPeriod == 0) {
-    intent.warning = "下轮献祭";
-  }
-  return intent;
+  return enemy_ai::MakeAttack(4, SelectRotatingAlive(players, round));
 }
 
 std::optional<IntentSnapshot> TidePriestEnemy::OnFormationChanged(
     const EnemySnapshot& self, const BattleSnapshot& battle) const {
-  if (self.hp <= 0 || battle.round % kPeriod != 0) {
+  if (self.hp <= 0) {
+    return std::nullopt;
+  }
+  // 前一轮也按实时阵容刷新。最后一只幼体死亡时只撤销预警，保留本轮攻击。
+  if (battle.round % kPeriod == kPeriod - 1) {
+    const bool can_sacrifice = !RitualOfferings(battle).empty();
+    const bool warned = !self.intent.warning.empty();
+    if (can_sacrifice == warned) {
+      return std::nullopt;
+    }
+    auto updated = self.intent;
+    updated.warning = can_sacrifice ? "下轮献祭" : "";
+    return updated;
+  }
+  if (battle.round % kPeriod != 0) {
     return std::nullopt;
   }
   auto offerings = RitualOfferings(battle);

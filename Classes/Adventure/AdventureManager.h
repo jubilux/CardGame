@@ -31,7 +31,7 @@ class AdventureManager {
   // 若为营地节点则切至 Camp；非法状态或非相邻节点返回 false 且无副作用。
   bool EnterNode(NodeId id, BattleSetup& out_setup);
 
-  // 营地和精英战补给共用一次性的休整选择，所在节点不变。
+  // 两处休整均只接受 kRestHeal。满血时有遗物则选遗物，无遗物则允许离开。
   static constexpr int kRestHeal = 12;
   bool ChooseCampHeal(int heal_amount = kRestHeal);
   bool ChooseCampRelic(RelicId relic_id);
