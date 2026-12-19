@@ -9,7 +9,7 @@
 
 // 敌人行为策略抽象基类：
 // 敌人对象仅持有无状态策略逻辑，战斗中的可变生命/护盾/毒层/狂暴标记
-// 统一由 BattleManager 中的 EnemySnapshot 维护。
+// 统一由 BattleManager 中的 EnemySnapshot 维护，蓄力进度属于本轮意图。
 class Enemy {
  public:
   virtual int Kind() const = 0;
@@ -25,6 +25,12 @@ class Enemy {
   virtual std::optional <IntentSnapshot> OnStatusChanged(
       EnemySnapshot& /*self*/, int /*round*/,
       const std::vector<PlayerSnapshot>& /*players*/) const {
+    return std::nullopt;
+  }
+
+  // 对完整阵容做只读决策。轮初、出牌后及全体结毒后刷新，不持有队友指针。
+  virtual std::optional<IntentSnapshot> OnFormationChanged(
+      const EnemySnapshot&, const BattleSnapshot&) const {
     return std::nullopt;
   }
 
@@ -81,4 +87,66 @@ class BossEnemy final : public Enemy {
   std::optional<IntentSnapshot> OnStatusChanged(
       EnemySnapshot& self, int round,
       const std::vector<PlayerSnapshot>& players) const override;
+};
+
+// 哨站精英：奇数轮试探，偶数轮蓄力。策略无状态，多个敌人各自维护进度。
+class LurkerEnemy final : public Enemy {
+ public:
+  static constexpr int kKind = 5;
+  static constexpr int kStrike = 6;
+  static constexpr int kCrush = 24;
+  static constexpr int kBreakDamage = 12;
+
+  int Kind() const override { return kKind; }
+  std::string Name() const override { return "Abyss Lurker"; }
+  int MaxHp() const override { return 42; }
+  IntentSnapshot ChooseIntent(
+      const EnemySnapshot& self, int round,
+      const std::vector<PlayerSnapshot>& players) const override;
+  std::optional<IntentSnapshot> OnStatusChanged(
+      EnemySnapshot& self, int round,
+      const std::vector<PlayerSnapshot>& players) const override;
+  void ExecuteIntent(const EnemySnapshot& self, IBattleEffects& fx) const override;
+};
+
+class MirrorKnightEnemy final : public Enemy {
+ public:
+  static constexpr int kKind = 6;
+  static constexpr int kShell = 8;
+  static constexpr int kReflect = 3;
+  static constexpr int kCounter = 14;
+  int Kind() const override { return kKind; }
+  std::string Name() const override { return "Mirror Knight"; }
+  int MaxHp() const override { return 46; }
+  IntentSnapshot ChooseIntent(const EnemySnapshot&, int round,
+                              const std::vector<PlayerSnapshot>& players) const override;
+  std::optional<IntentSnapshot> OnFormationChanged(
+      const EnemySnapshot& self, const BattleSnapshot& battle) const override;
+};
+
+class TidePriestEnemy final : public Enemy {
+ public:
+  static constexpr int kKind = 7;
+  static constexpr int kPeriod = 3;
+  static constexpr int kSingle = 11;
+  static constexpr int kDouble = 18;
+  int Kind() const override { return kKind; }
+  std::string Name() const override { return "Tide Priest"; }
+  int MaxHp() const override { return 34; }
+  IntentSnapshot ChooseIntent(const EnemySnapshot&, int round,
+                              const std::vector<PlayerSnapshot>& players) const override;
+  std::optional<IntentSnapshot> OnFormationChanged(
+      const EnemySnapshot& self, const BattleSnapshot& battle) const override;
+};
+
+class TideSpawnEnemy final : public Enemy {
+ public:
+  static constexpr int kKind = 8;
+  int Kind() const override { return kKind; }
+  std::string Name() const override { return "Tide Spawn"; }
+  int MaxHp() const override { return 10; }
+  IntentSnapshot ChooseIntent(const EnemySnapshot&, int round,
+                              const std::vector<PlayerSnapshot>& players) const override;
+  std::optional<IntentSnapshot> OnFormationChanged(
+      const EnemySnapshot& self, const BattleSnapshot& battle) const override;
 };

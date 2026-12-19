@@ -12,6 +12,8 @@ struct MapNode {
   NodeType type = NodeType::Battle;
   std::vector<int> enemy_kinds;
   std::vector<NodeId> next_nodes;
+  // 精英仍走战斗流程，路线预告与胜利后的额外补给共用这一标记。
+  bool elite = false;
 
   bool LeadsTo(NodeId other) const;
 };
@@ -19,7 +21,7 @@ struct MapNode {
 // 单机第 1 章《雾港》8 节点 4 条路线分支地图管理器。
 class MapManager {
  public:
-  MapManager();
+  explicit MapManager(unsigned seed = 0);
 
   const MapNode& CurrentNode() const;
   const MapNode& NodeAt(NodeId id) const;

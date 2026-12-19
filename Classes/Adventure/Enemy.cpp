@@ -128,7 +128,7 @@ IntentSnapshot MakeBuffAttack(int damage, PlayerId target_player_id,
 }  // namespace enemy_ai
 
 void Enemy::ExecuteIntent(const EnemySnapshot& self, IBattleEffects& fx) const {
-  if (self.hp <= 0) {
+  if (self.hp <= 0 || self.intent.skip_action) {
     return;
   }
   const auto& intent = self.intent;
@@ -229,4 +229,137 @@ std::optional<IntentSnapshot> BossEnemy::OnStatusChanged(
   self.enraged = true;
   return enemy_ai::MakeBuffAttack(kBossEnragedDamage,
                                   SelectFirstAlive(players), "Enraged Strike");
+}
+
+IntentSnapshot LurkerEnemy::ChooseIntent(
+    const EnemySnapshot&, int round,
+    const std::vector<PlayerSnapshot>& players) const {
+  const auto target = SelectRotatingAlive(players, round);
+  if (round % 2 != 0) {
+    return enemy_ai::MakeAttack(kStrike, target);
+  }
+  auto intent = enemy_ai::MakeBuffAttack(kCrush, target, "Abyssal Crush");
+  intent.interrupt.threshold = kBreakDamage;
+  return intent;
+}
+
+std::optional<IntentSnapshot> LurkerEnemy::OnStatusChanged(
+    EnemySnapshot& self, int, const std::vector<PlayerSnapshot>&) const {
+  // 出牌和中毒结算都可能触发刷新。重击取消后不重复发出变招日志。
+  if (self.hp <= 0 || self.intent.value == 0 || !self.intent.interrupt.IsBroken()) {
+    return std::nullopt;
+  }
+  auto cancelled = self.intent;
+  cancelled.value = 0;
+  cancelled.target_player_id = 0;
+  cancelled.description = "蓄力被打断";
+  return cancelled;
+}
+
+void LurkerEnemy::ExecuteIntent(const EnemySnapshot& self, IBattleEffects& fx) const {
+  // 被打断后跳过整个动作，避免目标回退和零伤害攻击。
+  if (!self.intent.interrupt.IsBroken()) {
+    Enemy::ExecuteIntent(self, fx);
+  }
+}
+
+namespace {
+IntentSnapshot WaitIntent(const std::string& reason) {
+  IntentSnapshot result;
+  result.skip_action = true;
+  result.description = reason;
+  return result;
+}
+
+// 祭司和幼体从同一份存活列表推导意图，不依赖当前正在刷新的敌人顺序。
+std::vector<EnemyId> RitualOfferings(const BattleSnapshot& battle) {
+  std::vector<EnemyId> ids;
+  for (const auto& ally : battle.enemies) {
+    if (ally.kind == TideSpawnEnemy::kKind && ally.hp > 0) {
+      ids.push_back(ally.id);
+      if (ids.size() == 2) {
+        break;
+      }
+    }
+  }
+  return ids;
+}
+}  // namespace
+
+IntentSnapshot MirrorKnightEnemy::ChooseIntent(
+    const EnemySnapshot&, int round, const std::vector<PlayerSnapshot>& players) const {
+  const auto target = SelectRotatingAlive(players, round);
+  if (round % 2 != 0) {
+    return enemy_ai::MakeAttack(8, target);
+  }
+  auto intent = enemy_ai::MakeBuffAttack(kCounter, target, "镜甲反击");
+  intent.opening_block = kShell;
+  intent.reflect_damage = kReflect;
+  return intent;
+}
+
+std::optional<IntentSnapshot> MirrorKnightEnemy::OnFormationChanged(
+    const EnemySnapshot& self, const BattleSnapshot& battle) const {
+  // 只响应玩家破盾。敌方行动前按规则清盾不能取消已经锁定的反击。
+  if (battle.phase == BattlePhase::PlayerTurn && self.hp > 0 &&
+      self.intent.reflect_damage > 0 && self.block == 0) {
+    return WaitIntent("镜甲破碎");
+  }
+  return std::nullopt;
+}
+
+IntentSnapshot TidePriestEnemy::ChooseIntent(
+    const EnemySnapshot&, int round, const std::vector<PlayerSnapshot>& players) const {
+  auto intent = enemy_ai::MakeAttack(4, SelectRotatingAlive(players, round));
+  if ((round + 1) % kPeriod == 0) {
+    intent.warning = "下轮献祭";
+  }
+  return intent;
+}
+
+std::optional<IntentSnapshot> TidePriestEnemy::OnFormationChanged(
+    const EnemySnapshot& self, const BattleSnapshot& battle) const {
+  if (self.hp <= 0 || battle.round % kPeriod != 0) {
+    return std::nullopt;
+  }
+  auto offerings = RitualOfferings(battle);
+  if (offerings.empty()) {
+    if (self.intent.skip_action) {
+      return std::nullopt;
+    }
+    return WaitIntent("献祭失败");
+  }
+  if (self.intent.sacrifices == offerings) {
+    return std::nullopt;
+  }
+  auto ritual = enemy_ai::MakeBuffAttack(
+      offerings.size() == 2 ? kDouble : kSingle,
+      SelectRotatingAlive(battle.players, battle.round), "引潮献祭");
+  ritual.description += " ×" + std::to_string(offerings.size());
+  ritual.sacrifices = std::move(offerings);
+  return ritual;
+}
+
+IntentSnapshot TideSpawnEnemy::ChooseIntent(
+    const EnemySnapshot&, int round, const std::vector<PlayerSnapshot>& players) const {
+  return enemy_ai::MakeAttack(3, SelectRotatingAlive(players, round));
+}
+
+std::optional<IntentSnapshot> TideSpawnEnemy::OnFormationChanged(
+    const EnemySnapshot& self, const BattleSnapshot& battle) const {
+  if (self.hp <= 0 || battle.round % TidePriestEnemy::kPeriod != 0) {
+    return std::nullopt;
+  }
+  const auto ids = RitualOfferings(battle);
+  const bool waiting = std::find(ids.begin(), ids.end(), self.id) != ids.end() &&
+      std::any_of(battle.enemies.begin(), battle.enemies.end(), [](const EnemySnapshot& e) {
+        return e.kind == TidePriestEnemy::kKind && e.hp > 0;
+      });
+  if (waiting == self.intent.skip_action) {
+    return std::nullopt;
+  }
+  if (waiting) {
+    return WaitIntent("等待献祭");
+  }
+  return ChooseIntent(self, battle.round, battle.players);
 }

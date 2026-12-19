@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <algorithm>
 #include <cassert>
 #include <iostream>
@@ -82,8 +85,8 @@ EnemySnapshot MakeEnemy(EnemyId id, int kind, int hp, int max_hp) {
 }
 
 void TestEnemyFactoryAndIntents() {
-  assert(enemy_factory::MaxEnemyKind() == 4);
-  for (int k = 1; k <= 4; ++k) {
+  assert(enemy_factory::MaxEnemyKind() == 8);
+  for (int k = 1; k <= enemy_factory::MaxEnemyKind(); ++k) {
     assert(enemy_factory::Exists(k));
     auto enemy = enemy_factory::Create(k);
     assert(enemy != nullptr);
@@ -92,7 +95,7 @@ void TestEnemyFactoryAndIntents() {
     assert(!enemy->Name().empty());
   }
   assert(!enemy_factory::Exists(0));
-  assert(!enemy_factory::Exists(5));
+  assert(!enemy_factory::Exists(9));
   assert(enemy_factory::Create(0) == nullptr);
   assert(enemy_factory::Create(99) == nullptr);
 
@@ -241,6 +244,265 @@ void TestBossMidTurnEnrageAndIdempotency() {
   auto dead_boss = MakeEnemy(101, 4, 0, 44);
   assert(!boss->OnStatusChanged(dead_boss, 1, players).has_value());
   assert(!dead_boss.enraged);
+}
+
+void TestEliteIntentBoundaries() {
+  auto enemy = enemy_factory::Create(LurkerEnemy::kKind);
+  const std::vector<PlayerSnapshot> players = {MakePlayer(1, 48)};
+  for (int damage : {11, 12, 13}) {
+    auto e = MakeEnemy(101, enemy->Kind(), 42, 42);
+    e.intent = enemy->ChooseIntent(e, 2, players);
+    assert(e.intent.value == 24 && e.intent.interrupt.threshold == 12);
+    e.intent.interrupt.AddDamage(damage);
+    const auto changed = enemy->OnStatusChanged(e, 2, players);
+    assert(changed.has_value() == (damage >= 12));
+    if (changed) {
+      e.intent = *changed;
+      assert(e.intent.value == 0 && e.intent.target_player_id == 0);
+      assert(!enemy->OnStatusChanged(e, 2, players));
+    }
+    FakeBattleEffects fx;
+    enemy->ExecuteIntent(e, fx);
+    assert(fx.single_damages.size() == (damage < 12 ? 1u : 0u));
+    e.hp = 0;
+    e.intent.interrupt.AddDamage(12);
+    assert(!enemy->OnStatusChanged(e, 2, players));
+  }
+}
+
+// 固定五张牌，重洗只改变顺序，不影响每轮可用的牌型。
+void PlayAt(BattleManager& battle, CardId id, EnemyId target) {
+  const auto snapshot = battle.GetSnapshot();
+  for (const auto& card : snapshot.players.front().hand) {
+    if (card.card_id == id) {
+      assert(battle.SubmitPlayCard({1, card.instance_id, target, 0}).IsOk());
+      return;
+    }
+  }
+  assert(false && "Expected a playable card");
+}
+
+void TestEliteBattle() {
+  BattleManager battle;
+  BattleSetup setup;
+  setup.players = {{1, 48, {1, 1, 1, 1, 1}, {}}};
+  setup.enemy_kinds = {LurkerEnemy::kKind, LurkerEnemy::kKind};
+  assert(battle.StartBattle(setup).IsOk());
+  assert(battle.GetSnapshot().enemies[0].intent.value == 6);
+  PlayAt(battle, 1, 101);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.GetSnapshot().enemies[0].intent.interrupt.progress == 0);
+  PlayAt(battle, 1, 101);
+  auto s = battle.GetSnapshot();
+  assert(s.enemies[0].intent.interrupt.progress == 6);
+  assert(s.enemies[1].intent.interrupt.progress == 0);
+  assert(!battle.SubmitPlayCard({1, s.players[0].hand[0].instance_id, 1, 0}).IsOk());
+  assert(battle.GetSnapshot().enemies[0].intent.interrupt.progress == 6);
+  PlayAt(battle, 1, 101);
+  assert(battle.GetSnapshot().enemies[0].intent.interrupt.IsBroken());
+  PlayAt(battle, 1, 101);
+  s = battle.GetSnapshot();
+  assert(s.enemies[0].intent.interrupt.progress == 12);
+  assert(s.enemies[0].intent.interrupt.IsBroken());
+  battle.TakeEvents();
+  assert(battle.SubmitEndTurn(1).IsOk());
+  s = battle.GetSnapshot();
+  const auto events = battle.TakeEvents();
+  assert(std::none_of(events.begin(), events.end(), [](const BattleEvent& event) {
+    return event.type == BattleEventType::EnemyAction && event.source_id == 101;
+  }));
+  assert(s.players[0].hp == 12);  // 两次普通攻击，仅一只成功重击。
+  assert(s.enemies[0].intent.value == 6 && s.enemies[0].intent.interrupt.threshold == 0);
+
+  // 击杀优先。首轮 24 点直伤后，次轮直接击杀不会再产生打断日志。
+  setup.players = {{1, 48, {1, 2, 2, 2, 2}, {2}}};
+  setup.enemy_kinds = {LurkerEnemy::kKind};
+  assert(battle.StartBattle(setup).IsOk());
+  PlayAt(battle, 2, 101);
+  PlayAt(battle, 2, 101);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  PlayAt(battle, 1, 101);
+  PlayAt(battle, 2, 101);
+  s = battle.GetSnapshot();
+  assert(s.phase == BattlePhase::Victory);
+  assert(std::count(s.log.begin(), s.log.end(), "E101 蓄力被打断") == 0);
+
+  // 两次毒针后，次轮引爆造成 11 点直伤，剩余 4 层毒绝不能补足打断。
+  // 装备淬毒吊坠后，额外的 2 点直接伤害则可以打断。
+  for (bool pendant : {false, true}) {
+    setup.players = {{2, 40, {5, 5, 6, 1, 1}, {}}};
+    if (pendant) {
+      setup.players[0].relics = {3};
+    }
+    setup.enemy_kinds = {LurkerEnemy::kKind};
+    assert(battle.StartBattle(setup).IsOk());
+    PlayAt(battle, 5, 101);
+    PlayAt(battle, 5, 101);
+    assert(battle.SubmitEndTurn(1).IsOk());
+    PlayAt(battle, 6, 101);
+    s = battle.GetSnapshot();
+    assert(s.enemies[0].intent.interrupt.progress == (pendant ? 12 : 11));
+    assert(s.enemies[0].poison == (pendant ? 5 : 4));
+    assert(battle.SubmitEndTurn(1).IsOk());
+    s = battle.GetSnapshot();
+    assert(s.players[0].hp == (pendant ? 34 : 10));
+    assert(battle.SubmitEndTurn(1).IsOk());
+    s = battle.GetSnapshot();
+    assert(s.round == 4 && s.enemies[0].intent.value == 24);
+    assert(s.enemies[0].intent.interrupt.progress == 0);
+  }
+}
+
+void TestMirrorKnight() {
+  BattleSetup setup;
+  setup.enemy_kinds = {MirrorKnightEnemy::kKind};
+  setup.players = {{1, 48, {1, 1, 2, 3, 5}, {}}};
+  BattleManager battle;
+  const auto start = [&]() {
+    assert(battle.StartBattle(setup).IsOk());
+    assert(battle.GetSnapshot().enemies.front().intent.value == 8);
+    assert(battle.SubmitEndTurn(1).IsOk());
+    const auto snap = battle.GetSnapshot();
+    assert(snap.enemies[0].block == 8 && snap.enemies[0].intent.value == 14);
+    assert(snap.enemies[0].intent.reflect_damage == 3);
+  };
+
+  start();
+  PlayAt(battle, 1, 101);
+  auto s = battle.GetSnapshot();
+  assert(s.enemies[0].block == 2 && s.players[0].hp == 37);
+  PlayAt(battle, 1, 101);
+  s = battle.GetSnapshot();
+  assert(s.enemies[0].intent.skip_action && s.enemies[0].block == 0);
+  assert(s.enemies[0].hp == 42 && s.players[0].hp == 34);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.GetSnapshot().players[0].hp == 34);
+  assert(battle.GetSnapshot().enemies[0].intent.value == 8);
+
+  // 先格挡再重击，只触发一次反伤，护盾吸收后剩 4。
+  start();
+  PlayAt(battle, 3, 1);
+  PlayAt(battle, 2, 101);
+  s = battle.GetSnapshot();
+  assert(s.players[0].hp == 40 && s.players[0].block == 4);
+  assert(s.enemies[0].intent.skip_action);
+
+  // 毒伤既不反弹也不能破盾，清盾步骤不能被误判为主动破盾。
+  start();
+  PlayAt(battle, 5, 101);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  s = battle.GetSnapshot();
+  assert(s.players[0].hp == 26 && s.enemies[0].hp == 43);
+
+  setup.players[0].hp = 11;
+  start();
+  PlayAt(battle, 1, 101);
+  assert(battle.GetSnapshot().phase == BattlePhase::Defeat);
+  setup.mode = GameMode::Cooperative;
+  setup.players.push_back({1, 48, {1, 1, 1, 1, 1}, {}});
+  assert(battle.StartBattle(setup).IsOk());
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.SubmitEndTurn(2).IsOk());
+  PlayAt(battle, 1, 101);
+  s = battle.GetSnapshot();
+  assert(s.players[0].hp == 0 && s.players[0].hand.empty());
+  assert(s.active_player_id == 2 && s.players[1].hand.size() == 5);
+
+  // 第四轮镜甲只余 4 HP，重击穿透 8 盾，双方同时倒下。
+  setup.mode = GameMode::SinglePlayer;
+  setup.players = {{1, 25, {6, 2, 2, 2, 1}, {2}}};
+  assert(battle.StartBattle(setup).IsOk());
+  PlayAt(battle, 2, 101);
+  PlayAt(battle, 2, 101);  // 46 - 24 = 22
+  assert(battle.SubmitEndTurn(1).IsOk());
+  PlayAt(battle, 6, 101);
+  PlayAt(battle, 2, 101);  // 22 - (2 + 12 - 8) = 16，反伤 6
+  assert(battle.SubmitEndTurn(1).IsOk());
+  PlayAt(battle, 2, 101);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  s = battle.GetSnapshot();
+  assert(s.players[0].hp == 3 && s.enemies[0].hp == 4 && s.enemies[0].block == 8);
+  PlayAt(battle, 2, 101);
+  s = battle.GetSnapshot();
+  assert(s.phase == BattlePhase::Defeat && s.players[0].hp == 0 && s.enemies[0].hp == 0);
+}
+
+void TestRitualAndSpawn() {
+  BattleSetup setup;
+  setup.enemy_kinds = {TidePriestEnemy::kKind, TideSpawnEnemy::kKind,
+                       TideSpawnEnemy::kKind};
+  setup.players = {{1, 48, {2, 2, 2, 2, 2}, {2}}};
+  BattleManager battle;
+  const auto start = [&]() {
+    assert(battle.StartBattle(setup).IsOk());
+    assert(battle.SubmitEndTurn(1).IsOk());
+    assert(battle.SubmitEndTurn(1).IsOk());
+    const auto s = battle.GetSnapshot();
+    assert(s.round == 3 && s.players[0].hp == 28);
+    assert(s.enemies[0].intent.value == 18 && s.enemies[0].intent.sacrifices.size() == 2);
+    assert(s.enemies[1].intent.skip_action && s.enemies[2].intent.skip_action);
+  };
+  for (int kills : {0, 1, 2}) {
+    start();
+    for (int i = 0; i < kills; ++i) {
+      PlayAt(battle, 2, 102 + i);
+    }
+    const int damage = kills == 0 ? 18 : (kills == 1 ? 11 : 0);
+    const auto preview = battle.GetSnapshot().enemies[0].intent;
+    assert(preview.value == damage && preview.skip_action == (kills == 2));
+    assert(battle.SubmitEndTurn(1).IsOk());
+    const auto s = battle.GetSnapshot();
+    assert(s.players[0].hp == 28 - damage);
+    assert(s.enemies[1].hp == 0 && s.enemies[2].hp == 0);
+    assert(s.round == 4 && s.enemies[0].intent.value == 4);
+    const auto events = battle.TakeEvents();
+    assert(std::count_if(events.begin(), events.end(), [](const BattleEvent& event) {
+      return event.type == BattleEventType::EntityDeath;
+    }) == 2);
+  }
+
+  // 祭司先死，幼体当轮立刻恢复正常攻击。
+  assert(battle.StartBattle(setup).IsOk());
+  PlayAt(battle, 2, 101);
+  PlayAt(battle, 2, 101);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.SubmitEndTurn(1).IsOk());
+  PlayAt(battle, 2, 101);
+  auto s = battle.GetSnapshot();
+  assert(s.enemies[0].hp == 0 && !s.enemies[1].intent.skip_action);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.GetSnapshot().players[0].hp == 22);
+
+  // 祭司排在幼体之前，对比献祭轮 9 层毒未致死和 12 层毒致死。
+  setup.players = {{1, 48, {5, 5, 5, 5, 5}, {}}};
+  start();
+  for (int i = 0; i < 3; ++i) {
+    PlayAt(battle, 5, 102);
+  }
+  // 9 层毒后还剩 1 HP，仍可献祭。
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.GetSnapshot().players[0].hp == 10);
+  setup.players[0].character_id = 2;
+  assert(battle.StartBattle(setup).IsOk());
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.SubmitEndTurn(1).IsOk());
+  for (int i = 0; i < 3; ++i) {
+    PlayAt(battle, 5, 102);
+  }
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.GetSnapshot().players[0].hp == 9);  // 40 - 20 - 11
+}
+
+void TestEliteSelection() {
+  const std::vector<std::vector<int>> lineups = {{5}, {6}, {7, 8, 8}};
+  for (unsigned seed = 12345; seed < 12375; ++seed) {
+    AdventureManager run(1, seed);
+    AdventureManager replay(2, seed);
+    const auto& node = run.Route().NodeAt(6);
+    assert(node.elite && node.enemy_kinds == lineups[seed % 3]);
+    assert(node.enemy_kinds == replay.Route().NodeAt(6).enemy_kinds);
+    assert(!run.Route().NodeAt(5).elite);
+  }
 }
 
 void TestMapAndRewards() {
@@ -411,14 +673,44 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       assert(!run.EnterNode(7, setup));
       assert(run.EnterNode(branch2, setup));
       assert(setup.players[0].deck == expected_deck);
+      assert(run.Route().CurrentNode().elite == (branch2 == 6));
+      if (branch2 == 6) {
+        assert(setup.enemy_kinds == run.Route().NodeAt(branch2).enemy_kinds);
+        auto lost = run;
+        auto defeat = win_snap;
+        defeat.phase = BattlePhase::Defeat;
+        lost.FinishBattle(defeat);
+        assert(lost.Step() == AdventureStep::Lost && !lost.ChooseCampHeal());
+      }
       win_snap.players[0].hp = 28;
       run.FinishBattle(win_snap);
       assert(run.Step() == AdventureStep::Reward);
-      assert(run.SkipReward());
+      if (branch2 == 6 && branch1 == 2) {
+        const auto chosen = run.CurrentRewardOffers().front();
+        assert(run.TakeRewardCard(chosen));
+        expected_deck.push_back(chosen);
+      } else {
+        assert(run.SkipReward());
+      }
+      assert(run.CurrentRewardOffers().empty() && !run.SkipReward());
+      if (branch2 == 6) {
+        assert(run.Step() == AdventureStep::Camp && !run.EnterNode(7, setup));
+        assert(!run.ChooseCampHeal(99) && !run.ChooseCampRelic(3));
+        if (branch1 == 1) {
+          assert(run.ChooseCampHeal() && run.Hero().hp == 40);
+        } else {
+          assert(run.ChooseCampRelic(4) && run.Hero().relics.back() == 4);
+        }
+      }
+      assert(run.Step() == AdventureStep::Map);
+      assert(!run.ChooseCampHeal() && !run.ChooseCampRelic(4));
 
       // 第 4 战（节点 7：首领断钟守卫）
       assert(run.EnterNode(7, setup));
       assert(setup.enemy_kinds == (std::vector<int>{4}));
+      assert(setup.players[0].deck == expected_deck);
+      assert(setup.players[0].hp == run.Hero().hp);
+      assert(setup.players[0].relics == run.Hero().relics);
       win_snap.players[0].hp = 19;
       run.FinishBattle(win_snap);
       assert(run.Step() == AdventureStep::Won);
@@ -584,6 +876,11 @@ int main() {
   TestEnemyFactoryAndIntents();
   TestSlimeCultistWraithBehaviors();
   TestBossMidTurnEnrageAndIdempotency();
+  TestEliteIntentBoundaries();
+  TestEliteBattle();
+  TestMirrorKnight();
+  TestRitualAndSpawn();
+  TestEliteSelection();
   TestMapAndRewards();
   TestAdventureAllFourRoutesAndEdgeCases();
   TestSoloCampaignRealBattleIntegration();

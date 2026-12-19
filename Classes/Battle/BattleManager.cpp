@@ -92,7 +92,12 @@ void BattleManager::BeginRound() {
         if (enemy.hp > 0) {
             enemy.intent = strategies_[i]->ChooseIntent(
                 enemy, state_.round, state_.players);
+            GainBlock(enemy.id, enemy.intent.opening_block);
         }
+    }
+    // 所有单位的轮初状态都就绪后，再计算依赖同伴存活情况的意图。
+    for (std::size_t i = 0; i < strategies_.size(); ++i) {
+        RefreshIntent(i);
     }
 }
 
@@ -165,7 +170,9 @@ void BattleManager::EnemyTurn()
         TickPoisonWithEvent(
             enemy.id,
             enemy);
-
+    }
+    // 先结清全部毒伤，防止队列靠前的单位仍然引用已毒死的同伴。
+    for (std::size_t i = 0; i < strategies_.size(); ++i) {
         RefreshIntent(i);
     }
 
@@ -179,7 +186,11 @@ void BattleManager::EnemyTurn()
     {
         auto& enemy = state_.enemies[i];
 
-        if (enemy.hp == 0)
+        // 同伴可能已被更早的行动消耗。跳过失衡、被打断及等待献祭的单位。
+        if (!enemy.intent.sacrifices.empty()) {
+            RefreshIntent(i);
+        }
+        if (enemy.hp == 0 || enemy.intent.interrupt.IsBroken() || enemy.intent.skip_action)
         {
             continue;
         }
@@ -190,6 +201,23 @@ void BattleManager::EnemyTurn()
             enemy.intent.target_player_id,
             enemy.intent.value);
 
+        log_.Add(
+            "E" +
+            to_string(enemy.id) +
+            " " +
+            enemy.intent.description);
+
+        // 献祭只移除已锁定的单位，保留实体编号与视图索引，不触发受击或反伤。
+        for (EnemyId offering : enemy.intent.sacrifices) {
+            for (auto& ally : state_.enemies) {
+                if (ally.id == offering && ally.hp > 0 && ally.id != enemy.id) {
+                    ally.hp = 0;
+                    log_.Add("E" + to_string(enemy.id) + " 献祭 E" + to_string(ally.id));
+                    EmitEvent(BattleEventType::EntityDeath, enemy.id, ally.id);
+                    break;
+                }
+            }
+        }
         strategies_[i]->ExecuteIntent(
             enemy,
             *this);
@@ -216,6 +244,9 @@ void BattleManager::RefreshIntent(
             state_.round,
             state_.players);
 
+    if (!intent) {
+        intent = strategies_[i]->OnFormationChanged(enemy, state_);
+    }
     if (intent)
     {
         enemy.intent = *intent;
@@ -243,20 +274,16 @@ void BattleManager::CheckOutcome()
             return v.hp > 0;
         };
 
-    if (std::none_of(
-        state_.enemies.begin(),
-        state_.enemies.end(),
-        alive))
+    // 同一击击杀最后的敌人并被反伤击倒时，与战役的零生命判负规则一致。
+    const bool party_alive = std::any_of(state_.players.begin(), state_.players.end(), alive);
+    if (party_alive && std::none_of(state_.enemies.begin(), state_.enemies.end(), alive))
     {
         state_.phase = BattlePhase::Victory;
 
         EmitEvent(
             BattleEventType::Victory);
     }
-    else if (std::none_of(
-        state_.players.begin(),
-        state_.players.end(),
-        alive))
+    else if (!party_alive)
     {
         state_.phase = BattlePhase::Defeat;
 
@@ -331,13 +358,23 @@ ActionResult BattleManager::SubmitPlayCard(const PlayCardCommand& cmd) {
     gear.hand.Erase(instance.instance_id);
     card->Resolve(*this, id, target);
     gear.discard.Add(instance);
-    gear.role->OnCardPlayed(*this, id, *card, target);
-    gear.relics.OnCardPlayed(*this, id, *card, target);
+    if (player.hp > 0) {
+        gear.role->OnCardPlayed(*this, id, *card, target);
+        gear.relics.OnCardPlayed(*this, id, *card, target);
+    }
 
     for (std::size_t i = 0; i < strategies_.size(); ++i) {
         RefreshIntent(i);
     }
     CheckOutcome();
+    // 反伤可能在出牌中途击倒行动者。合作战仍须把操作权交给下一存活玩家。
+    if (player.hp == 0 && !IsFinished()) {
+        for (const auto& card_in_hand : gear.hand.View()) {
+            gear.discard.Add(card_in_hand);
+        }
+        gear.hand = Hand{};
+        Advance(id);
+    }
     return {};
 }
 
@@ -446,6 +483,16 @@ void BattleManager::DealDamage(
     // 实际受到的生命伤害
     if (damage > 0)
     {
+        // 只统计玩家直接造成的实际失血。护盾已扣除，回合毒伤走独立结算。
+        if (target->hp > 0 && state_.phase == BattlePhase::PlayerTurn &&
+            source == state_.active_player_id) {
+            for (auto& enemy : state_.enemies) {
+                if (enemy.id == id) {
+                    enemy.intent.interrupt.AddDamage(damage);
+                    break;
+                }
+            }
+        }
         EmitEvent(
             BattleEventType::Damage,
             source,
@@ -462,6 +509,25 @@ void BattleManager::DealDamage(
             id);
     }
 
+    log_.Add(
+        to_string(source) +
+        " attacks " +
+        to_string(id) +
+        ": " +
+        to_string(amount));
+
+    // 只对主动玩家命中护盾的这一击反伤，破盾一击也算。反伤来自敌人，
+    // 不满足来源条件，且回合毒伤走独立路径，不会递归触发。
+    if (absorbed > 0 && state_.phase == BattlePhase::PlayerTurn &&
+        source == state_.active_player_id && IsAlive(source)) {
+        for (const auto& enemy : state_.enemies) {
+            if (enemy.id == id && enemy.intent.reflect_damage > 0) {
+                log_.Add("镜甲反伤 " + to_string(enemy.intent.reflect_damage));
+                DealDamage(source, enemy.intent.reflect_damage, enemy.id);
+                break;
+            }
+        }
+    }
 }
 
 void BattleManager::DealDamageAllEnemies(int amount, EntityId source) {

@@ -8,7 +8,7 @@
 #include "Cards/Character.h"
 
 AdventureManager::AdventureManager(int character_id, unsigned seed)
-    : seed_(seed) {
+    : map_(seed), seed_(seed) {
   // 通过成员二的角色工厂动态获取角色最大生命与初始牌组（遵循开闭原则 OCP）。
   const auto role = Character::Create(character_id);
   if (!role) {
@@ -23,7 +23,7 @@ AdventureManager::AdventureManager(int character_id, unsigned seed)
 
 AdventureManager::AdventureManager(PlayerSetup initial_hero, int max_hp,
                                    unsigned seed)
-    : hero_(std::move(initial_hero)), max_hp_(max_hp), seed_(seed) {
+    : map_(seed), hero_(std::move(initial_hero)), max_hp_(max_hp), seed_(seed) {
   if (max_hp_ <= 0 || hero_.hp <= 0 || hero_.hp > max_hp_ ||
       hero_.deck.empty()) {
     throw std::invalid_argument("Invalid hero setup for AdventureManager");
@@ -62,7 +62,8 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
 }
 
 bool AdventureManager::ChooseCampHeal(int heal_amount) {
-  if (step_ != AdventureStep::Camp || heal_amount <= 0) {
+  if (step_ != AdventureStep::Camp || heal_amount <= 0 ||
+      (map_.CurrentNode().elite && heal_amount != kRestHeal)) {
     return false;
   }
   hero_.hp = std::min(max_hp_, hero_.hp + heal_amount);
@@ -113,8 +114,7 @@ bool AdventureManager::TakeRewardCard(CardId id) {
   if (!reward_manager::TakeCard(id, current_offers_, hero_.deck)) {
     return false;
   }
-  current_offers_.clear();
-  step_ = AdventureStep::Map;
+  FinishCardReward();
   return true;
 }
 
@@ -122,7 +122,11 @@ bool AdventureManager::SkipReward() {
   if (step_ != AdventureStep::Reward) {
     return false;
   }
-  current_offers_.clear();
-  step_ = AdventureStep::Map;
+  FinishCardReward();
   return true;
+}
+
+void AdventureManager::FinishCardReward() {
+  current_offers_.clear();
+  step_ = map_.CurrentNode().elite ? AdventureStep::Camp : AdventureStep::Map;
 }

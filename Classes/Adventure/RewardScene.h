@@ -33,6 +33,7 @@ struct RewardSceneData {
   int camp_heal_amount = 12;
   std::vector<RewardCardOption> card_offers;
   std::vector<CampRelicOption> relic_offers;
+  bool elite = false;
 };
 
 struct RewardSceneCallbacks {
