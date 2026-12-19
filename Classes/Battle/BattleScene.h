@@ -138,6 +138,35 @@ private:
     BattleManager battle_;
     BattleSnapshot snapshot_;
 
+    // =====================================
+// 战斗动画与数值同步
+// =====================================
+
+// 战斗核心计算完成后的最终快照
+    BattleSnapshot pending_snapshot_;
+
+    // 是否存在等待同步的快照
+    bool has_pending_snapshot_ = false;
+
+    // 当前是否正在播放结束回合事件
+    bool resolving_turn_ = false;
+
+    // 是否已经初始化过战斗界面
+    bool display_initialized_ = false;
+
+    // 根据战斗事件更新显示中的数值
+    void ApplyVisualEvent(
+        const BattleEvent& event);
+
+    // 刷新角色、敌人和顶部状态栏
+    void RefreshCombatVisuals();
+
+    // 完成快照同步
+    void CommitPendingSnapshot();
+
+    // 刷新完整界面
+    void RefreshAllViews();
+
     // 等待播放的战斗事件
     std::deque<BattleEvent> event_queue_;
 
