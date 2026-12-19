@@ -31,18 +31,21 @@ class AdventureManager {
   // 若为营地节点则切至 Camp；非法状态或非相邻节点返回 false 且无副作用。
   bool EnterNode(NodeId id, BattleSetup& out_setup);
 
-  // 营地休整二选一：回复生命（不超过最大生命）或领取未拥有遗物。
-  bool ChooseCampHeal(int heal_amount = 12);
+  // 营地和精英战补给共用一次性的休整选择，所在节点不变。
+  static constexpr int kRestHeal = 12;
+  bool ChooseCampHeal(int heal_amount = kRestHeal);
   bool ChooseCampRelic(RelicId relic_id);
 
   // 战斗结束后同步剩余生命并根据胜负与节点类型推进状态机。
   void FinishBattle(const BattleSnapshot& result);
 
-  // 战后 3 选 1 领牌加入永久牌组，或跳过奖励返回地图。
+  // 选牌和跳过都结束本次选牌，精英战随后进入补给阶段。
   bool TakeRewardCard(CardId id);
   bool SkipReward();
 
  private:
+  void FinishCardReward();
+
   MapManager map_;
   PlayerSetup hero_;
   int max_hp_ = 0;

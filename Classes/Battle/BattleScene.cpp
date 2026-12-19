@@ -1426,6 +1426,10 @@ void BattleScene::RefreshEnemies()
             (static_cast<float>(count) - 1.0f) *
             spacing * 0.5f;
 
+        const float formation_spacing = count == 3 ? 225.0f : spacing;
+        const float formation_start_x =
+            count == 3 ? centerX - formation_spacing : start_x;
+
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto& enemy =
@@ -1451,8 +1455,8 @@ void BattleScene::RefreshEnemies()
             }
 
             view->setPosition(
-                start_x +
-                static_cast<float>(i) * spacing,
+                formation_start_x +
+                static_cast<float>(i) * formation_spacing,
                 258.0f);
 
             enemy_area_->addChild(view);

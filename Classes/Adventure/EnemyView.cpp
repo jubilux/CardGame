@@ -6,6 +6,7 @@
 #include <utility>
 #include <cmath>
 
+#include "Adventure/Enemy.h"
 #include "UI/UIHelper.h"
 
 namespace {
@@ -32,6 +33,14 @@ const char* EnemyDisplayName(int kind) {
       return "雾港幽影";
     case 4:
       return "断钟守卫";
+    case LurkerEnemy::kKind:
+      return "精英 · 深海潜伏者";
+    case MirrorKnightEnemy::kKind:
+      return "精英 · 镜甲执刑官";
+    case TidePriestEnemy::kKind:
+      return "精英 · 引潮祭司";
+    case TideSpawnEnemy::kKind:
+      return "潮汐幼体";
     default:
       return "未知敌人";
   }
@@ -69,6 +78,18 @@ cocos2d::Color4F IntentFillColor(IntentType type) {
 }
 
 std::string FormatIntentPrimary(const IntentSnapshot& intent) {
+  if (intent.skip_action) {
+    return intent.description;
+  }
+  if (!intent.sacrifices.empty()) {
+    return "引潮献祭 " + std::to_string(intent.value);
+  }
+  if (intent.reflect_damage > 0) {
+    return intent.description + " " + std::to_string(intent.value);
+  }
+  if (intent.interrupt.threshold > 0) {
+    return intent.interrupt.IsBroken() ? "打断成功" : "蓄力重击 " + std::to_string(intent.value);
+  }
   std::ostringstream out;
   switch (intent.type) {
     case IntentType::Attack:
@@ -303,6 +324,28 @@ void DrawAoeIcon(
 }
 
 std::string FormatIntentTarget(const IntentSnapshot& intent) {
+  if (!intent.warning.empty()) {
+    return "P" + std::to_string(intent.target_player_id) + "  ·  " + intent.warning;
+  }
+  if (intent.skip_action) {
+    return "本轮停止行动";
+  }
+  if (intent.reflect_damage > 0) {
+    return "P" + std::to_string(intent.target_player_id) + "  盾反 " +
+           std::to_string(intent.reflect_damage) + " · 破盾取消";
+  }
+  if (!intent.sacrifices.empty()) {
+    return "P" + std::to_string(intent.target_player_id) + "  存活幼体 " +
+           std::to_string(intent.sacrifices.size()) + " 只";
+  }
+  const auto& gauge = intent.interrupt;
+  if (gauge.IsBroken()) {
+    return "本轮停止行动";
+  }
+  if (gauge.threshold > 0) {
+    return "P" + std::to_string(intent.target_player_id) + "  直伤打断 " +
+           std::to_string(gauge.progress) + "/" + std::to_string(gauge.threshold);
+  }
   if (intent.type == IntentType::Defend) {
     return "目标：自身";
   }
@@ -390,8 +433,10 @@ void IntentView::Refresh(
 
     badge_draw_->clear();
 
-    const Color4F accent =
-        IntentFillColor(intent.type);
+    const auto& gauge = intent.interrupt;
+    const Color4F accent = gauge.IsBroken() || intent.skip_action
+        ? Color4F(0.28f, 0.97f, 0.75f, 1.0f)
+        : IntentFillColor(intent.type);
 
     const Vec2 iconCenter(23, 23);
 
@@ -430,11 +475,22 @@ void IntentView::Refresh(
         : Color4F(0.55f, 0.48f, 0.34f, 0.85f));
 
     // 底部状态颜色线
-    badge_draw_->drawSegment(
-        Vec2(14, 2),
-        Vec2(172, 2),
-        1.3f,
-        accent);
+    if (gauge.threshold > 0)
+    {
+        const float ratio = static_cast<float>(gauge.progress) / gauge.threshold;
+        badge_draw_->drawSegment(Vec2(14, 2), Vec2(172, 2), 1.5f,
+                                 Color4F(0.36f, 0.24f, 0.18f, 1.0f));
+        if (gauge.progress > 0)
+        {
+            badge_draw_->drawSegment(Vec2(14, 2), Vec2(14 + 158 * ratio, 2),
+                                     1.8f, gauge.IsBroken() ? accent :
+                                     Color4F(1.0f, 0.73f, 0.24f, 1.0f));
+        }
+    }
+    else
+    {
+        badge_draw_->drawSegment(Vec2(14, 2), Vec2(172, 2), 1.3f, accent);
+    }
 
     // =====================================
     // 2. 图标底座
@@ -474,6 +530,15 @@ void IntentView::Refresh(
     {
         case IntentType::Attack:
 
+            if (intent.skip_action)
+            {
+                for (float x : {19.0f, 27.0f})
+                {
+                    badge_draw_->drawSegment(Vec2(x, 16), Vec2(x, 30), 2, accent);
+                }
+                textColor = Color4B(110, 255, 200, 255);
+                break;
+            }
             DrawAttackIcon(
                 badge_draw_,
                 iconCenter,
@@ -522,6 +587,19 @@ void IntentView::Refresh(
             break;
 
         case IntentType::BuffAttack:
+            if (intent.reflect_damage > 0)
+            {
+                DrawShieldIcon(badge_draw_, iconCenter, 1.05f);
+                textColor = Color4B(220, 171, 255, 255);
+                break;
+            }
+            if (gauge.IsBroken())
+            {
+                badge_draw_->drawSegment(Vec2(15, 23), Vec2(21, 17), 2, accent);
+                badge_draw_->drawSegment(Vec2(21, 17), Vec2(32, 30), 2, accent);
+                textColor = Color4B(110, 255, 200, 255);
+                break;
+            }
 
             DrawAttackIcon(
                 badge_draw_,
@@ -573,7 +651,7 @@ void IntentView::Refresh(
 
     const bool pulseNeeded =
         enraged ||
-        intent.type == IntentType::BuffAttack;
+        (intent.type == IntentType::BuffAttack && !gauge.IsBroken());
 
     if (pulseNeeded)
     {
@@ -663,6 +741,18 @@ bool EnemyView::InitWithSnapshot(
         case 4:
             width = 254.0f;
             height = 243.0f;
+            break;
+
+        case MirrorKnightEnemy::kKind:
+        case TidePriestEnemy::kKind:
+        case LurkerEnemy::kKind:
+            width = 236.0f;
+            height = 230.0f;
+            break;
+
+        case TideSpawnEnemy::kKind:
+            width = 172.0f;
+            height = 146.0f;
             break;
 
         default:
@@ -1055,7 +1145,16 @@ void EnemyView::RebuildVisuals(
 
         art_container_->setOpacity(255);
 
-        if (enemy.enraged)
+        if (enemy.intent.interrupt.IsBroken() || enemy.intent.skip_action)
+        {
+            art_container_->setColor(Color3B(145, 206, 214));
+        }
+        else if (enemy.intent.reflect_damage > 0)
+        {
+            art_container_->setColor(Color3B(225, 188, 255));
+        }
+        else if (enemy.enraged || enemy.intent.interrupt.threshold > 0 ||
+                 !enemy.intent.sacrifices.empty())
         {
             art_container_->setColor(
                 Color3B(255, 155, 135));

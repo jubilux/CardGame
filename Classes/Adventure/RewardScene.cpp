@@ -143,7 +143,8 @@ RewardSceneData RewardScene::BuildDataFromAdventure(
                   : RewardSceneMode::CardReward;
   data.hp = adventure.Hero().hp;
   data.max_hp = adventure.MaxHp();
-  data.camp_heal_amount = 12;
+  data.camp_heal_amount = AdventureManager::kRestHeal;
+  data.elite = adventure.Route().CurrentNode().elite;
 
   for (CardId card_id : adventure.CurrentRewardOffers()) {
     if (!card_factory::Exists(card_id)) {
@@ -347,7 +348,7 @@ void RewardScene::BuildCardRewardView(
     // =====================================
 
     auto title = ui_helper::CreateLabel(
-        "战斗胜利",
+        data_.elite ? "精英战胜利" : "战斗胜利",
         44,
         Color4B(255, 218, 135, 255));
 
@@ -422,7 +423,7 @@ void RewardScene::BuildCardRewardView(
     // =====================================
 
     auto hint = ui_helper::CreateLabel(
-        "选择一张卡牌加入牌组",
+        data_.elite ? "选牌或跳过后，均可领取一份哨站补给" : "选择一张卡牌加入牌组",
         21,
         Color4B(220, 230, 240, 255));
 
@@ -781,7 +782,7 @@ void RewardScene::BuildCampRestView(
     // =====================================
 
     auto title = ui_helper::CreateLabel(
-        "灯塔营地",
+        data_.elite ? "哨站补给" : "灯塔营地",
         36,
         Color4B(255, 221, 148, 255));
 
@@ -795,7 +796,7 @@ void RewardScene::BuildCampRestView(
     panel->addChild(title, 2);
 
     auto subtitle = ui_helper::CreateLabel(
-        "休整或领取一件遗物，只能选择一项",
+        data_.elite ? "精英战利品 · 回复生命或带走一件遗物" : "休整或领取一件遗物，只能选择一项",
         16,
         Color4B(200, 215, 230, 255));
 
@@ -968,7 +969,7 @@ void RewardScene::BuildCampRestView(
     // =====================================
 
     auto relicTitle = ui_helper::CreateLabel(
-        "营地遗物",
+        data_.elite ? "缴获的遗物" : "营地遗物",
         21,
         Color4B(255, 215, 135, 255));
 

@@ -3,7 +3,7 @@
 namespace enemy_factory {
 
 namespace {
-constexpr int kMaxEnemyKind = 4;
+constexpr int kMaxEnemyKind = TideSpawnEnemy::kKind;
 }  // namespace
 
 std::unique_ptr<Enemy> Create(int kind) {
@@ -16,6 +16,14 @@ std::unique_ptr<Enemy> Create(int kind) {
       return std::make_unique<WraithEnemy>();
     case 4:
       return std::make_unique<BossEnemy>();
+    case LurkerEnemy::kKind:
+      return std::make_unique<LurkerEnemy>();
+    case MirrorKnightEnemy::kKind:
+      return std::make_unique<MirrorKnightEnemy>();
+    case TidePriestEnemy::kKind:
+      return std::make_unique<TidePriestEnemy>();
+    case TideSpawnEnemy::kKind:
+      return std::make_unique<TideSpawnEnemy>();
     default:
       return nullptr;
   }

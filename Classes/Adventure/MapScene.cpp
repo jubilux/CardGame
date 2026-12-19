@@ -10,6 +10,7 @@
 #include <cmath>
 
 #include "Adventure/AdventureManager.h"
+#include "Adventure/Enemy.h"
 #include "Cards/Character.h"
 #include "UI/UIHelper.h"
 #include "ui/CocosGUI.h"
@@ -62,6 +63,38 @@ const char* MapNodeName(NodeId id)
 }
 
 // =========================================
+// 地图短提示和挑战确认框都读取即将传入战斗的阵容。
+struct ElitePreview {
+    std::string name;
+    std::string hint;
+    std::string rules;
+};
+
+ElitePreview PreviewElite(const MapNode& node)
+{
+    std::ostringstream rules;
+    const int kind = node.enemy_kinds.front();
+    if (kind == MirrorKnightEnemy::kKind)
+    {
+        rules << "偶数轮获得 " << MirrorKnightEnemy::kShell
+              << " 点镜甲，每次击中护盾反伤 " << MirrorKnightEnemy::kReflect
+              << " 点。\n击破护盾可取消 " << MirrorKnightEnemy::kCounter
+              << " 点反击。毒伤不触发反伤。";
+        return {"镜甲执刑官", "破盾止反击", rules.str()};
+    }
+    if (kind == TidePriestEnemy::kKind)
+    {
+        rules << "每 " << TidePriestEnemy::kPeriod << " 轮献祭幼体。两只造成 "
+              << TidePriestEnemy::kDouble << " 点，一只 " << TidePriestEnemy::kSingle
+              << " 点。\n清空幼体可阻止献祭。先杀祭司，幼体仍会攻击。";
+        return {"引潮祭司", "阻止献祭", rules.str()};
+    }
+    rules << "偶数轮重击 " << LurkerEnemy::kCrush
+          << " 点，当轮直伤达 " << LurkerEnemy::kBreakDamage
+          << " 点可打断。\n护盾吸收与回合毒伤不计。";
+    return {"深海潜伏者", "打断重击", rules.str()};
+}
+
 // 起点：航海指南针
 // =========================================
 
@@ -827,6 +860,15 @@ void MapScene::BuildMapBoard(
             }
         }
 
+        if (node.elite && !current)
+        {
+            symbol = Color4F(1.0f, 0.65f, 0.22f, 1);
+            if (open)
+            {
+                fill = Color4F(0.24f, 0.09f, 0.035f, 1);
+            }
+        }
+
         // =====================================
         // 5. 节点呼吸光晕
         // =====================================
@@ -1060,9 +1102,9 @@ void MapScene::BuildMapBoard(
         }
 
         auto name = ui_helper::CreateLabel(
-            MapNodeName(node.id),
-            boss ? 20.0f : 18.0f,
-            nameColor);
+            node.elite ? std::string("精英 · ") + MapNodeName(node.id) : MapNodeName(node.id),
+            node.elite ? 16.0f : (boss ? 20.0f : 18.0f),
+            node.elite ? Color4B(255, 199, 104, 255) : nameColor);
 
         name->setPosition(
             Vec2(0, nameY));
@@ -1073,6 +1115,22 @@ void MapScene::BuildMapBoard(
             2);
 
         holder->addChild(name, 2);
+
+        if (node.elite || (open && node.id == 5))
+        {
+            std::string summary = "幽影 · 常规选牌";
+            if (node.elite)
+            {
+                const auto preview = PreviewElite(node);
+                summary = preview.name + " · " + preview.hint;
+            }
+            auto hint = ui_helper::CreateLabel(
+                summary, 15,
+                node.elite ? Color4B(255, 211, 135, 255) : Color4B(184, 246, 231, 255));
+            hint->enableOutline(Color4B(10, 21, 31, 255), 2);
+            hint->setPosition(0, nameY - 29);
+            holder->addChild(hint, 2);
+        }
 
         // =====================================
         // 11. 点击区域
@@ -1114,7 +1172,18 @@ void MapScene::BuildMapBoard(
                     ui_helper::PlaySfx(
                         kNodeClickSfxPath);
 
-                    if (callbacks_.on_enter_node)
+                    if (data_.route->NodeAt(targetId).elite && callbacks_.on_enter_node)
+                    {
+                        const auto preview = PreviewElite(data_.route->NodeAt(targetId));
+                        std::ostringstream briefing;
+                        briefing << preview.rules << "\n胜利后额外回复 "
+                                 << AdventureManager::kRestHeal << " 点生命或领取遗物。";
+                        ui_helper::ShowConfirmDialog(this, "挑战精英 · " + preview.name,
+                            briefing.str(), [enter = callbacks_.on_enter_node, targetId]() {
+                                enter(targetId);
+                            });
+                    }
+                    else if (callbacks_.on_enter_node)
                     {
                         callbacks_.on_enter_node(
                             targetId);
