@@ -5,6 +5,7 @@
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <unordered_set>
 #include <vector>
 
@@ -93,9 +94,15 @@ void TestEnemyFactoryAndIntents() {
     assert(enemy->Kind() == k);
     assert(enemy->MaxHp() > 0);
     assert(!enemy->Name().empty());
+    assert(enemy->Kind() == k);
+    assert(std::string(enemy_factory::DisplayName(k)) != "未知敌人");
+    assert(enemy_factory::IsElite(k) == (k == 5 || k == 6 || k == 7));
   }
   assert(!enemy_factory::Exists(0));
   assert(!enemy_factory::Exists(9));
+  assert(!enemy_factory::IsElite(0) && !enemy_factory::IsElite(9));
+  assert(std::string(enemy_factory::DisplayName(9)) == "未知敌人");
+  assert(std::string(enemy_factory::DisplayName(TideSpawnEnemy::kKind)) == "潮汐幼体");
   assert(enemy_factory::Create(0) == nullptr);
   assert(enemy_factory::Create(99) == nullptr);
 
@@ -304,6 +311,7 @@ void TestEliteBattle() {
   s = battle.GetSnapshot();
   assert(s.enemies[0].intent.interrupt.progress == 12);
   assert(s.enemies[0].intent.interrupt.IsBroken());
+  assert(s.enemies[0].intent.description == "蓄力被打断");
   battle.TakeEvents();
   assert(battle.SubmitEndTurn(1).IsOk());
   s = battle.GetSnapshot();
@@ -325,7 +333,10 @@ void TestEliteBattle() {
   PlayAt(battle, 2, 101);
   s = battle.GetSnapshot();
   assert(s.phase == BattlePhase::Victory);
-  assert(std::count(s.log.begin(), s.log.end(), "E101 蓄力被打断") == 0);
+  assert(!s.enemies[0].intent.interrupt.IsBroken());
+  assert(std::none_of(s.log.begin(), s.log.end(), [](const std::string& line) {
+    return line.find("蓄力被打断") != std::string::npos;
+  }));
 
   // 两次毒针后，次轮引爆造成 11 点直伤，剩余 4 层毒绝不能补足打断。
   // 装备淬毒吊坠后，额外的 2 点直接伤害则可以打断。
@@ -493,6 +504,38 @@ void TestRitualAndSpawn() {
   assert(battle.GetSnapshot().players[0].hp == 9);  // 40 - 20 - 11
 }
 
+void TestRitualWarning() {
+  BattleSetup setup;
+  setup.enemy_kinds = {TidePriestEnemy::kKind, TideSpawnEnemy::kKind, TideSpawnEnemy::kKind};
+  setup.players = {{1, 48, {2, 2, 2, 2, 2}, {2}}};
+  for (int clear_round : {1, 2}) {
+    BattleManager battle;
+    assert(battle.StartBattle(setup).IsOk());
+    if (clear_round == 2) {
+      assert(battle.SubmitEndTurn(1).IsOk());
+      assert(battle.GetSnapshot().enemies[0].intent.warning == "下轮献祭");
+    }
+    PlayAt(battle, 2, 102);
+    if (clear_round == 2) {
+      assert(battle.GetSnapshot().enemies[0].intent.warning == "下轮献祭");
+    }
+    PlayAt(battle, 2, 103);
+    if (clear_round == 1) {
+      assert(battle.SubmitEndTurn(1).IsOk());
+    }
+    const auto s = battle.GetSnapshot();
+    const auto& intent = s.enemies[0].intent;
+    assert(s.round == 2 && intent.warning.empty());
+    assert(intent.value == 4 && intent.target_player_id == 1 && !intent.skip_action);
+    TidePriestEnemy priest;
+    assert(!priest.OnFormationChanged(s.enemies[0], s));
+    assert(battle.SubmitEndTurn(1).IsOk());
+    const auto next = battle.GetSnapshot();
+    assert(next.players[0].hp == s.players[0].hp - 4);
+    assert(next.enemies[0].intent.skip_action && next.enemies[0].intent.sacrifices.empty());
+  }
+}
+
 void TestEliteSelection() {
   const std::vector<std::vector<int>> lineups = {{5}, {6}, {7, 8, 8}};
   for (unsigned seed = 12345; seed < 12375; ++seed) {
@@ -508,6 +551,9 @@ void TestEliteSelection() {
 void TestMapAndRewards() {
   MapManager map;
   assert(map.AllNodes().size() == 8);
+  assert(map.CurrentNode().title == "雾港码头");
+  assert(map.NodeAt(6).title == "守望哨站");
+  assert(map.NodeAt(7).title == "断钟尖塔");
   assert(map.CurrentNode().id == 0 &&
       map.CurrentNode().type == NodeType::Start);
   assert(map.CanEnter(1) && map.CanEnter(2));
@@ -585,6 +631,10 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
     cap_run.FinishBattle(unfinished);
     assert(cap_run.SkipReward());
     assert(cap_run.EnterNode(4, s));
+    for (int amount : {-1, 0, 1, 11, 13, 99}) {
+      assert(!cap_run.ChooseCampHeal(amount));
+      assert(cap_run.Step() == AdventureStep::Camp && cap_run.Hero().hp == 44);
+    }
     assert(cap_run.ChooseCampHeal(12));
     assert(cap_run.Hero().hp == 48);  // 44 + 12 截断至最大生命 48
   }
@@ -840,6 +890,109 @@ void TestRealBattleBossMidTurnEnrage() {
   assert(snap.players[0].hp == 42);
 }
 
+void TestCoopBossTarget() {
+  for (PlayerId actor : {1, 2}) {
+    BattleSetup setup;
+    setup.mode = GameMode::Cooperative;
+    setup.players = {{1, 48, {2, 2, 2, 2, 2}, {2}}, {2, 40, {2, 2, 2, 2, 2}, {2}}};
+    setup.enemy_kinds = {BossEnemy::kKind};
+    BattleManager battle;
+    assert(battle.StartBattle(setup).IsOk());
+    if (actor == 2) assert(battle.SubmitEndTurn(1).IsOk());
+    const auto hit = [&](PlayerId id) {
+      const auto s = battle.GetSnapshot();
+      assert(battle.SubmitPlayCard({id, s.players[id - 1].hand[0].instance_id, 101, 0}).IsOk());
+    };
+    hit(actor);
+    hit(actor);
+    const auto boss = battle.GetSnapshot().enemies.front();
+    assert(boss.hp == 20 && boss.enraged && boss.intent.value == 10);
+    assert(boss.intent.target_player_id == actor);
+    if (actor == 1) {
+      assert(battle.SubmitEndTurn(1).IsOk());
+      hit(2);
+      assert(battle.GetSnapshot().enemies[0].intent.target_player_id == 1);
+    }
+    assert(battle.SubmitEndTurn(2).IsOk());
+    const auto after = battle.GetSnapshot();
+    assert(after.players[0].hp == (actor == 1 ? 38 : 48));
+    assert(after.players[1].hp == (actor == 2 ? 30 : 40));
+    const auto events = battle.TakeEvents();
+    assert(std::count_if(events.begin(), events.end(), [](const BattleEvent& e) {
+      return e.type == BattleEventType::BossEnrage;
+    }) == 1);
+  }
+}
+
+void TestFullHealthRest() {
+  for (bool exhausted : {false, true}) {
+    PlayerSetup hero{1, 48, {1, 3}, {1, 2}};
+    if (exhausted) hero.relics = {1, 2, 3, 4};
+    AdventureManager run(hero, 48, 12345);
+    BattleSetup setup;
+    BattleSnapshot win;
+    win.phase = BattlePhase::Victory;
+    win.players.push_back(MakePlayer(1, 48, 48));
+    for (int node : {1, 3, 4, 6}) {
+      assert(run.EnterNode(node, setup));
+      if (node != 4) {
+        run.FinishBattle(win);
+        assert(run.SkipReward());
+      }
+      if (node == 4 || node == 6) {
+        assert(run.ChooseCampHeal() == exhausted);
+        if (!exhausted) {
+          assert(run.Step() == AdventureStep::Camp);
+          assert(run.ChooseCampRelic(node == 4 ? 3 : 4));
+        }
+        assert(run.Step() == AdventureStep::Map && run.Hero().hp == 48);
+        assert(!run.ChooseCampHeal());
+      }
+    }
+  }
+}
+
+// 1219 版设计 1.5 的默认双人阵容，直接使用角色工厂的初始牌组。
+void TestDefaultCoopEncounter() {
+  BattleSetup setup;
+  setup.mode = GameMode::Cooperative;
+  setup.players = {{1, 48, {}, {1, 2, 4}}, {2, 40, {}, {1, 2, 3}}};
+  setup.enemy_kinds = {SlimeEnemy::kKind, CultistEnemy::kKind};
+  BattleManager battle;
+  assert(battle.StartBattle(setup).IsOk());
+  const auto first = battle.GetSnapshot();
+  assert(first.enemies[0].intent.target_player_id == 1);
+  assert(first.enemies[1].intent.target_player_id == 1);
+  assert(first.enemies[1].intent.type == IntentType::PoisonAttack);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.SubmitEndTurn(2).IsOk());
+  const auto second = battle.GetSnapshot();
+  // 开场 4 盾，加守夜徽章 3 盾，承受 5+4 攻击后再结算 2 点毒伤。
+  assert(second.players[0].hp == 44 && second.players[0].poison == 1);
+  assert(second.players[1].hp == 40);
+  assert(second.enemies[0].intent.target_player_id == 2);
+  assert(second.enemies[1].intent.target_player_id == 1);
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.SubmitEndTurn(2).IsOk());
+  const auto third = battle.GetSnapshot();
+  assert(third.enemies[1].intent.type == IntentType::Defend);
+  assert(third.enemies[1].intent.value == 7);
+
+  // 两名敌人都锁定 P1，第一击致死后，第二击实际落到存活的 P2。
+  setup.players[0].hp = 5;
+  setup.players[0].relics.clear();
+  setup.players[1].relics.clear();
+  setup.enemy_kinds = {SlimeEnemy::kKind, SlimeEnemy::kKind};
+  assert(battle.StartBattle(setup).IsOk());
+  assert(battle.SubmitEndTurn(1).IsOk());
+  assert(battle.SubmitEndTurn(2).IsOk());
+  const auto redirected = battle.GetSnapshot();
+  assert(redirected.players[0].hp == 0 && redirected.players[1].hp == 35);
+  assert(redirected.active_player_id == 2);
+  assert(redirected.enemies[0].intent.target_player_id == 2);
+  assert(redirected.enemies[1].intent.target_player_id == 2);
+}
+
 // 真实三模块联调测试 C：双人合作下敌人目标轮换与群体 AOE 实战验证
 void TestRealCoopMultiEnemyAndAoe() {
   BattleSetup setup;
@@ -880,6 +1033,10 @@ int main() {
   TestEliteBattle();
   TestMirrorKnight();
   TestRitualAndSpawn();
+  TestRitualWarning();
+  TestFullHealthRest();
+  TestDefaultCoopEncounter();
+  TestCoopBossTarget();
   TestEliteSelection();
   TestMapAndRewards();
   TestAdventureAllFourRoutesAndEdgeCases();

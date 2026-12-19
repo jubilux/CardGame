@@ -6,13 +6,11 @@
 #include <utility>
 #include <cmath>
 
-#include "Adventure/Enemy.h"
+#include "Adventure/EnemyFactory.h"
 #include "UI/UIHelper.h"
 
 namespace {
 
-// 垂直尺寸与 IntentView 偏移配合 BattleScene (enemy_y = 435, title_y = 599)：
-// 卡片顶边位于 539，意图条中心位于 561（顶边 583），狂暴脉冲时亦不遮挡顶部标题。
 // 普通敌人的立绘区域
 constexpr float kCardWidth = 220.0f;
 constexpr float kCardHeight = 218.0f;
@@ -23,38 +21,15 @@ constexpr int kTargetPulseTag = 301;
 constexpr int kEnragePulseTag = 302;
 constexpr const char* kClickSfxPath = "ui/button/click.ogg";
 
-const char* EnemyDisplayName(int kind) {
-  switch (kind) {
-    case 1:
-      return "凝胶史莱姆";
-    case 2:
-      return "灰袍祭司";
-    case 3:
-      return "雾港幽影";
-    case 4:
-      return "断钟守卫";
-    case LurkerEnemy::kKind:
-      return "精英 · 深海潜伏者";
-    case MirrorKnightEnemy::kKind:
-      return "精英 · 镜甲执刑官";
-    case TidePriestEnemy::kKind:
-      return "精英 · 引潮祭司";
-    case TideSpawnEnemy::kKind:
-      return "潮汐幼体";
-    default:
-      return "未知敌人";
-  }
-}
-
 cocos2d::Color4F EnemyAccentColor(int kind) {
   switch (kind) {
-    case 1:
+    case SlimeEnemy::kKind:
       return cocos2d::Color4F(0.22f, 0.72f, 0.45f, 1.0f);
-    case 2:
+    case CultistEnemy::kKind:
       return cocos2d::Color4F(0.58f, 0.35f, 0.82f, 1.0f);
-    case 3:
+    case WraithEnemy::kKind:
       return cocos2d::Color4F(0.20f, 0.56f, 0.86f, 1.0f);
-    case 4:
+    case BossEnemy::kKind:
       return cocos2d::Color4F(0.86f, 0.22f, 0.32f, 1.0f);
     default:
       return cocos2d::Color4F(0.50f, 0.54f, 0.62f, 1.0f);
@@ -715,7 +690,7 @@ bool EnemyView::InitWithSnapshot(
     enemy_id_ = enemy.id;
     on_target_click_ = std::move(on_target_click);
 
-    const bool boss = enemy.kind == 4;
+    const bool boss = enemy.kind == BossEnemy::kKind;
 
     // 不同敌人使用不同的显示尺寸
     float width = kCardWidth;
@@ -723,22 +698,22 @@ bool EnemyView::InitWithSnapshot(
 
     switch (enemy.kind)
     {
-        case 1:
+        case SlimeEnemy::kKind:
             width = 210.0f;
             height = 175.0f;
             break;
 
-        case 2:
+        case CultistEnemy::kKind:
             width = 210.0f;
             height = 218.0f;
             break;
 
-        case 3:
+        case WraithEnemy::kKind:
             width = 220.0f;
             height = 220.0f;
             break;
 
-        case 4:
+        case BossEnemy::kKind:
             width = 254.0f;
             height = 243.0f;
             break;
@@ -848,7 +823,7 @@ bool EnemyView::InitWithSnapshot(
         float displayHeight = height;
 
         // 史莱姆的图片上下存在透明留白
-        if (enemy.kind == 1)
+        if (enemy.kind == SlimeEnemy::kKind)
         {
             displayWidth = 225.0f * kEnemyArtScale;
             displayHeight = 225.0f * kEnemyArtScale;
@@ -869,11 +844,11 @@ bool EnemyView::InitWithSnapshot(
 
         float offsetY = 0.0f;
 
-        if (enemy.kind == 1)
+        if (enemy.kind == SlimeEnemy::kKind)
         {
             offsetY = -30.0f * kEnemyArtScale;
         }
-        else if (enemy.kind == 3)
+        else if (enemy.kind == WraithEnemy::kKind)
         {
             offsetY = 6.0f;
         }
@@ -887,7 +862,7 @@ bool EnemyView::InitWithSnapshot(
         // 4. 敌人待机动画
         // =====================================
 
-        if (enemy.kind == 1)
+        if (enemy.kind == SlimeEnemy::kKind)
         {
             // 史莱姆：弹性呼吸
             auto breathe = Sequence::create(
@@ -904,7 +879,7 @@ bool EnemyView::InitWithSnapshot(
             art_container_->runAction(
                 RepeatForever::create(breathe));
         }
-        else if (enemy.kind == 3)
+        else if (enemy.kind == WraithEnemy::kKind)
         {
             // 幽影：上下漂浮
             auto floating = Sequence::create(
@@ -964,13 +939,22 @@ bool EnemyView::InitWithSnapshot(
     // 5. 敌人名称
     // =====================================
 
+    // 幼体脚下会与折叠的战斗日志按钮重叠，改将血量和状态排在立绘上方。
+    // 保持脚底和命中区域不动，避免拖拽目标与受击动画错位。
+    const bool compact = enemy.kind == TideSpawnEnemy::kKind;
+    const float hpY = compact ? height + 17.0f : -21.0f;
+    const float titleY = height + (compact ? 68.0f : 14.0f);
+    std::string displayName = enemy_factory::DisplayName(enemy.kind);
+    if (enemy_factory::IsElite(enemy.kind)) {
+        displayName = "精英 · " + displayName;
+    }
     name_label_ = ui_helper::CreateLabel(
-        EnemyDisplayName(enemy.kind),
+        displayName,
         boss ? 22.0f : 19.0f,
         Color4B(239, 208, 137, 255));
 
     name_label_->setPosition(
-        Vec2(centerX, height + 14.0f));
+        Vec2(centerX, titleY));
 
     name_label_->enableShadow(
         Color4B(0, 0, 0, 220),
@@ -1002,7 +986,7 @@ bool EnemyView::InitWithSnapshot(
     hp_draw_ = DrawNode::create();
 
     hp_draw_->setPosition(
-        Vec2(centerX, -21.0f));
+        Vec2(centerX, hpY));
 
     addChild(hp_draw_, 4);
 
@@ -1012,7 +996,7 @@ bool EnemyView::InitWithSnapshot(
         Color4B::WHITE);
 
     hp_label_->setPosition(
-        Vec2(centerX, -21.0f));
+        Vec2(centerX, hpY));
 
     hp_label_->enableShadow(
         Color4B(0, 0, 0, 220),
@@ -1027,6 +1011,9 @@ bool EnemyView::InitWithSnapshot(
 
     // 创建护盾与中毒图标
     CreateStatusIcons();
+    if (compact) {
+        status_root_->setPositionY(hpY + 26.0f);
+    }
 
     // =====================================
     // 9. 攻击目标提示
@@ -1056,7 +1043,7 @@ bool EnemyView::InitWithSnapshot(
     }
 
     intent_view_->setPosition(
-        Vec2(centerX, height + 52.0f));
+        Vec2(centerX, titleY + 38.0f));
 
     addChild(intent_view_, 6);
 
@@ -1119,7 +1106,7 @@ void EnemyView::RebuildVisuals(
 
     const bool alive = enemy.hp > 0;
     const bool canTarget = alive && targetable;
-    const bool boss = enemy.kind == 4;
+    const bool boss = enemy.kind == BossEnemy::kKind;
 
     // 不重新创建立绘，避免动画中断
     card_draw_->clear();
@@ -1175,9 +1162,6 @@ void EnemyView::RebuildVisuals(
     // =====================================
     // 2. 敌人名称
     // =====================================
-
-    name_label_->setString(
-        EnemyDisplayName(enemy.kind));
 
     name_label_->setTextColor(
         enemy.enraged

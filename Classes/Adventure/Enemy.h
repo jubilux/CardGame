@@ -44,7 +44,8 @@ class Enemy {
 // Kind 1：凝胶史莱姆（22 HP），固定攻击 5，双人模式下按回合奇偶轮换目标。
 class SlimeEnemy final : public Enemy {
  public:
-  int Kind() const override { return 1; }
+  static constexpr int kKind = 1;
+  int Kind() const override { return kKind; }
   std::string Name() const override { return "Slime"; }
   int MaxHp() const override { return 22; }
   IntentSnapshot ChooseIntent(
@@ -55,7 +56,8 @@ class SlimeEnemy final : public Enemy {
 // Kind 2：灰袍祭司（26 HP），第 1/2 轮攻击 4 + 施毒 2 层，每第 3 轮护盾 7。
 class CultistEnemy final : public Enemy {
  public:
-  int Kind() const override { return 2; }
+  static constexpr int kKind = 2;
+  int Kind() const override { return kKind; }
   std::string Name() const override { return "Cultist"; }
   int MaxHp() const override { return 26; }
   IntentSnapshot ChooseIntent(
@@ -66,7 +68,8 @@ class CultistEnemy final : public Enemy {
 // Kind 3：雾港幽影（30 HP），奇数轮全体 AOE 4，偶数轮单体高伤 7。
 class WraithEnemy final : public Enemy {
  public:
-  int Kind() const override { return 3; }
+  static constexpr int kKind = 3;
+  int Kind() const override { return kKind; }
   std::string Name() const override { return "Harbor Wraith"; }
   int MaxHp() const override { return 30; }
   IntentSnapshot ChooseIntent(
@@ -78,7 +81,8 @@ class WraithEnemy final : public Enemy {
 // 本回合生命首次跌至 <= 50%（<= 22 HP）时立即变招为狂暴重击 10 并刷新意图。
 class BossEnemy final : public Enemy {
  public:
-  int Kind() const override { return 4; }
+  static constexpr int kKind = 4;
+  int Kind() const override { return kKind; }
   std::string Name() const override { return "Bell Warden"; }
   int MaxHp() const override { return 44; }
   IntentSnapshot ChooseIntent(
@@ -87,6 +91,8 @@ class BossEnemy final : public Enemy {
   std::optional<IntentSnapshot> OnStatusChanged(
       EnemySnapshot& self, int round,
       const std::vector<PlayerSnapshot>& players) const override;
+  std::optional<IntentSnapshot> OnFormationChanged(
+      const EnemySnapshot& self, const BattleSnapshot& battle) const override;
 };
 
 // 哨站精英：奇数轮试探，偶数轮蓄力。策略无状态，多个敌人各自维护进度。
