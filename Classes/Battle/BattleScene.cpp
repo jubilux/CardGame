@@ -266,6 +266,76 @@ bool BattleScene::InitWithSetup(const BattleSetup& setup)
     return true;
 }
 
+
+namespace
+{
+    // 坐标按 harbor.png 在 1280×720 设计画布上的可见区域标定。
+    // 整层在背景图和压暗遮罩之间，不修改角色、手牌或触摸区域。
+    void AddHarborAmbience(Node* scene)
+    {
+        auto* fx = DrawNode::create();
+        scene->addChild(fx, -14);
+        fx->schedule([fx, t = 0.f](float dt) mutable {
+            t += dt;
+            fx->clear();
+
+            const Vec2 beacon(672.f, 617.f);
+            // 灯塔光束由内到外逐段衰减；模拟灯头转向远处时的透视收缩。
+            const float sweep = t * .53f;
+            const float side = std::cos(sweep);
+            const float strength = .45f + .55f * std::abs(side);
+            const Vec2 ray(405.f * side, -72.f + 34.f * std::sin(sweep));
+            for (int pass = 1; pass <= 3; ++pass)
+            {
+                const Vec2 spread(0.f, pass * 14.f * strength);
+                for (int j = 0; j < 16; ++j)
+                {
+                    const float u = j / 16.f, v = (j + 1) / 16.f;
+                    const Vec2 p = beacon + (ray - spread) * u;
+                    const Vec2 q = beacon + (ray + spread) * u;
+                    const Vec2 r = beacon + (ray + spread) * v;
+                    const Vec2 s = beacon + (ray - spread) * v;
+                    const float alpha = .053f * strength * (1.f - u) * (1.f - u);
+                    const Color4F light(1.f, .87f, .53f, alpha);
+                    fx->drawTriangle(p, q, r, light);
+                    fx->drawTriangle(p, r, s, light);
+                }
+            }
+
+            auto lamp = [fx, t](Vec2 center, float radius, float phase) {
+                const float power = .83f + .11f * std::sin(3.1f * t + phase)
+                    + .06f * std::sin(7.3f * t + 2.3f * phase);
+                for (int i = 9; i > 0; --i)
+                {
+                    const float f = i / 9.f;
+                    fx->drawSolidCircle(center, radius * f * power, 0, 32,
+                        Color4F(1.f, .66f + .23f * (1.f - f), .24f, (.092f - .078f * f) * power));
+                }
+                };
+            lamp(beacon, 39.f, 1.7f);
+            lamp(Vec2(76.f, 426.f), 47.f, .2f);
+            lamp(Vec2(1209.f, 426.f), 47.f, 3.6f);
+
+            // 远处海面：细长的冷色碎光与灯塔正下方的暖色倒影。
+            for (int i = 0; i < 52; ++i)
+            {
+                const float seed = i * 2.39996f;
+                const float w = t * (1.15f + .17f * (i % 5)) + seed;
+                const float pulse = .5f + .5f * std::sin(w);
+                const bool warm = i % 4 == 0;
+                const float x = warm ? 696.f + 22.f * std::sin(seed)
+                    : 125.f + static_cast<float>((i * 317) % 1040);
+                const float y = 309.f + static_cast<float>((i * 19) % 49);
+                const Vec2 p(x + 6.f * std::sin(w * .66f), y + 1.4f * std::cos(w));
+                const Vec2 half((2.f + i % 8) * (.35f + pulse), .22f * std::sin(w));
+                const float alpha = pulse * pulse * (warm ? .53f : .39f);
+                fx->drawSegment(p - half, p + half, warm ? .81f : .56f,
+                    warm ? Color4F(1.f, .8f, .4f, alpha) : Color4F(.53f, 1.f, .97f, alpha));
+            }
+            }, 1.f / 30.f, "harbor.ambience");
+    }
+} // namespace
+
 void BattleScene::CreateBackground()
 {
     // 默认背景，防止图片加载失败
@@ -312,6 +382,7 @@ void BattleScene::CreateBackground()
                     Vec2(640, 360));
 
                 addChild(background, -15);
+                AddHarborAmbience(this);
             }
         }
     }
@@ -477,6 +548,24 @@ void BattleScene::CreateHUD()
     log_panel_->setPosition(965, 223);
 
     addChild(log_panel_, 15);
+
+    // 只查询已完成结算的单机玩家牌堆，查询不会从战斗层取走任何牌。
+    hud_layer_->SetPileCallback([this](PileType type) {
+        if (setup_.mode != GameMode::SinglePlayer || !IsMyTurn() ||
+            dragging_ || played_card_id_ || resolving_turn_ ||
+            has_pending_snapshot_ || IsPlayingBattleEvents() ||
+            hud_layer_->IsPileOpen()) return;
+
+        const auto* player = GetLocalPlayer();
+        const auto cards = battle_.GetPileCards(local_player_id_, type);
+        if (!player || !cards) return;
+        const int count = type == PileType::Draw
+            ? player->draw_count : player->discard_count;
+        if (static_cast<int>(cards->size()) != count) return;
+
+        CancelDrag();
+        hud_layer_->OpenPile(type, *cards);
+        });
 }
 
 void BattleScene::RefreshFromSnapshot()
@@ -937,7 +1026,7 @@ void BattleScene::ApplyVisualEvent(
         }
 
         // 实体死亡
-        
+
         {
             if (target)
             {
@@ -1887,6 +1976,7 @@ BattleScene::GetSelectedCard() const
 
 void BattleScene::OnEndTurn()
 {
+    if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     if (IsPlayingBattleEvents())
     {
         return;
@@ -1912,6 +2002,7 @@ void BattleScene::OnEndTurn()
 
 void BattleScene::OnReturnToMenu()
 {
+    if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     CancelDrag();
 
     if (menu_)
@@ -1925,6 +2016,7 @@ void BattleScene::OnReturnToMenu()
 }
 void BattleScene::OnRestart()
 {
+    if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     if (played_card_id_ ||
         IsPlayingBattleEvents())
     {
@@ -2115,6 +2207,7 @@ void BattleScene::BindDrag()
 
 bool BattleScene::BeginDrag(CardInstanceId id)
 {
+    if (hud_layer_ && hud_layer_->IsPileOpen()) return false;
     if (dragging_ ||
         played_card_id_ ||
         IsPlayingBattleEvents() ||
@@ -3022,6 +3115,7 @@ void BattleScene::CancelDrag()
 
 void BattleScene::onExit()
 {
+    if (hud_layer_) hud_layer_->ClosePile();
     CancelDrag();
 
     ClearBattleEvents();

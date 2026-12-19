@@ -12,6 +12,7 @@
 #include<cstddef>
 #include<memory>
 #include<random>
+#include <optional>
 #include<vector>
 
 // 战斗事件类型
@@ -58,6 +59,17 @@ public:
     ActionResult SubmitPlayCard(const PlayCardCommand& cmd);
     ActionResult SubmitEndTurn(PlayerId player_id);
     BattleSnapshot GetSnapshot() const;
+    std::optional<std::vector<CardId>> GetPileCards(
+        PlayerId id, PileType type) const
+    {
+        // StartBattle 保证单机恰有一名玩家，合作模式恰有两名。
+        if (gear_.size() != 1 || !CheckActor(id).IsOk() || !IsAlive(id))
+            return std::nullopt;
+        const auto& gear = gear_.front();
+        if (type == PileType::Draw) return gear.deck.GetDisplayCards();
+        if (type == PileType::Discard) return gear.discard.GetDisplayCards();
+        return std::nullopt;
+    }
     bool IsFinished() const;
     // 取出当前已经产生的全部战斗事件
     std::vector<BattleEvent> TakeEvents();
