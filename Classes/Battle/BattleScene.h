@@ -138,6 +138,35 @@ private:
     BattleManager battle_;
     BattleSnapshot snapshot_;
 
+    // =====================================
+// 战斗动画与数值同步
+// =====================================
+
+// 战斗核心计算完成后的最终快照
+    BattleSnapshot pending_snapshot_;
+
+    // 是否存在等待同步的快照
+    bool has_pending_snapshot_ = false;
+
+    // 当前是否正在播放结束回合事件
+    bool resolving_turn_ = false;
+
+    // 是否已经初始化过战斗界面
+    bool display_initialized_ = false;
+
+    // 根据战斗事件更新显示中的数值
+    void ApplyVisualEvent(
+        const BattleEvent& event);
+
+    // 刷新角色、敌人和顶部状态栏
+    void RefreshCombatVisuals();
+
+    // 完成快照同步
+    void CommitPendingSnapshot();
+
+    // 刷新完整界面
+    void RefreshAllViews();
+
     // 等待播放的战斗事件
     std::deque<BattleEvent> event_queue_;
 
@@ -227,4 +256,40 @@ private:
 
     // 清除所有飘字
     void ClearFloatingTexts();
+    // =====================================
+// 战斗视觉特效
+// =====================================
+
+// 攻击斩击
+    void PlaySlashEffect(
+        EntityId target,
+        bool heavy);
+
+    // 命中火花与碎片
+    void PlayBurstEffect(
+        const cocos2d::Vec2& position,
+        const cocos2d::Color4F& color,
+        int count,
+        float distance);
+
+    // 扩散冲击波
+    void PlayShockwaveEffect(
+        const cocos2d::Vec2& position,
+        const cocos2d::Color4F& color,
+        float radius,
+        float duration);
+
+    // 护盾生成及格挡
+    void PlayShieldEffect(
+        EntityId target,
+        bool broken);
+
+    // 中毒效果
+    void PlayPoisonEffect(
+        EntityId target,
+        bool explode);
+
+    // Boss 狂暴效果
+    void PlayEnrageEffect(
+        EntityId target);
 };

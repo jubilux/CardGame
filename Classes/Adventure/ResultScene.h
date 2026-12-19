@@ -10,15 +10,40 @@
 class AdventureManager;
 class GameSession;
 
-struct ResultSceneData {
-  bool victory = false;
-  bool is_coop = false;
-  int final_round = 0;
-  int remaining_hp = 0;
-  int max_hp = 0;
-  std::size_t final_deck_size = 0;
-  unsigned seed = 0;
-  std::string final_node_title;
+struct ResultSceneData
+{
+    // 是否胜利
+    bool victory = false;
+
+    // 是否为双人模式
+    bool is_coop = false;
+
+    // 最终回合数
+    int final_round = 0;
+
+    // 最终生命值
+    int remaining_hp = 0;
+
+    // 最大生命值
+    int max_hp = 0;
+
+    // 最终牌组数量
+    std::size_t final_deck_size = 0;
+
+    // 本局随机种子
+    unsigned seed = 0;
+
+    // 最终到达地点
+    std::string final_node_title;
+
+    // 使用的角色编号
+    int character_id = 0;
+
+    // 使用的角色名称
+    std::string character_name;
+
+    // 最终遗物数量
+    std::size_t relic_count = 0;
 };
 
 struct ResultSceneCallbacks {
