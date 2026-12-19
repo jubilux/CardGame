@@ -18,43 +18,6 @@ namespace
         "ui/confirm/accept.ogg";
 
     // =====================================
-    // 获取地图中文名称
-    // =====================================
-
-    const char* GetResultNodeName(NodeId id)
-    {
-        switch (id)
-        {
-            case 0:
-                return "雾港码头";
-
-            case 1:
-                return "盐雾矿坑";
-
-            case 2:
-                return "古旧钟楼";
-
-            case 3:
-                return "潮汐港湾";
-
-            case 4:
-                return "灯塔营地";
-
-            case 5:
-                return "废弃仓库";
-
-            case 6:
-                return "守望哨站";
-
-            case 7:
-                return "断钟尖塔";
-
-            default:
-                return "未知区域";
-        }
-    }
-
-    // =====================================
     // 获取角色立绘路径
     // =====================================
 
@@ -201,9 +164,7 @@ ResultSceneData ResultScene::BuildDataFromAdventure(
 
     data.seed = adventure.Seed();
 
-    data.final_node_title =
-        GetResultNodeName(
-            adventure.Route().CurrentNode().id);
+    data.final_node_title = adventure.Route().CurrentNode().title;
 
     data.character_name = "冒险者";
 
@@ -600,7 +561,8 @@ bool ResultScene::InitWithData(
     // =====================================
 
     auto title = ui_helper::CreateLabel(
-        victory ? "冒险胜利" : "冒险失败",
+        data_.is_coop ? (victory ? "合作胜利" : "合作失败")
+                      : (victory ? "冒险胜利" : "冒险失败"),
         43,
         titleColor);
 
@@ -719,7 +681,7 @@ bool ResultScene::InitWithData(
         data_.character_name.empty()
         ? "冒险者"
         : data_.character_name,
-        88,
+        data_.is_coop ? 74.0f : 88.0f,
         titleColor);
 
     // =====================================
@@ -733,7 +695,7 @@ bool ResultScene::InitWithData(
             "第 " +
             std::to_string(data_.final_round) +
             " 回合",
-            46,
+            18,
             textColor);
     }
     else
@@ -766,7 +728,7 @@ bool ResultScene::InitWithData(
     // =====================================
 
     createRow(
-        "持有遗物",
+        data_.is_coop ? "队伍遗物" : "持有遗物",
         std::to_string(
             data_.relic_count) + " 件",
         -38,
@@ -778,7 +740,7 @@ bool ResultScene::InitWithData(
 
     auto hpTitle =
         ui_helper::CreateLabel(
-            "剩余生命",
+            data_.is_coop ? "队伍生命" : "剩余生命",
             18,
             Color4B(165, 190, 215, 255));
 

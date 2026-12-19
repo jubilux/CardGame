@@ -10,7 +10,7 @@
 #include <cmath>
 
 #include "Adventure/AdventureManager.h"
-#include "Adventure/Enemy.h"
+#include "Adventure/EnemyFactory.h"
 #include "Cards/Character.h"
 #include "UI/UIHelper.h"
 #include "ui/CocosGUI.h"
@@ -25,44 +25,6 @@ constexpr float kNodeCardHeight = 76.0f;
 constexpr int kOpenPulseTag = 401;
 constexpr const char* kNodeClickSfxPath = "ui/button/click.ogg";
 
-// =========================================
-// 地图节点中文名称
-// =========================================
-
-const char* MapNodeName(NodeId id)
-{
-    switch (id)
-    {
-        case 0:
-            return "雾港码头";
-
-        case 1:
-            return "盐雾矿坑";
-
-        case 2:
-            return "古旧钟楼";
-
-        case 3:
-            return "潮汐港湾";
-
-        case 4:
-            return "灯塔营地";
-
-        case 5:
-            return "废弃仓库";
-
-        case 6:
-            return "守望哨站";
-
-        case 7:
-            return "断钟尖塔";
-
-        default:
-            return "未知区域";
-    }
-}
-
-// =========================================
 // 地图短提示和挑战确认框都读取即将传入战斗的阵容。
 struct ElitePreview {
     std::string name;
@@ -73,26 +35,30 @@ struct ElitePreview {
 ElitePreview PreviewElite(const MapNode& node)
 {
     std::ostringstream rules;
-    const int kind = node.enemy_kinds.front();
+    const int kind = node.enemy_kinds.empty() ? 0 : node.enemy_kinds.front();
+    const auto name = enemy_factory::DisplayName(kind);
     if (kind == MirrorKnightEnemy::kKind)
     {
         rules << "偶数轮获得 " << MirrorKnightEnemy::kShell
               << " 点镜甲，每次击中护盾反伤 " << MirrorKnightEnemy::kReflect
               << " 点。\n击破护盾可取消 " << MirrorKnightEnemy::kCounter
               << " 点反击。毒伤不触发反伤。";
-        return {"镜甲执刑官", "破盾止反击", rules.str()};
+        return {name, "破盾止反击", rules.str()};
     }
     if (kind == TidePriestEnemy::kKind)
     {
         rules << "每 " << TidePriestEnemy::kPeriod << " 轮献祭幼体。两只造成 "
               << TidePriestEnemy::kDouble << " 点，一只 " << TidePriestEnemy::kSingle
               << " 点。\n清空幼体可阻止献祭。先杀祭司，幼体仍会攻击。";
-        return {"引潮祭司", "阻止献祭", rules.str()};
+        return {name, "阻止献祭", rules.str()};
+    }
+    if (kind != LurkerEnemy::kKind) {
+        return {name, "精英战", "请留意敌人的行动意图。"};
     }
     rules << "偶数轮重击 " << LurkerEnemy::kCrush
           << " 点，当轮直伤达 " << LurkerEnemy::kBreakDamage
           << " 点可打断。\n护盾吸收与回合毒伤不计。";
-    return {"深海潜伏者", "打断重击", rules.str()};
+    return {name, "打断重击", rules.str()};
 }
 
 // 起点：航海指南针
@@ -620,7 +586,7 @@ void MapScene::BuildHeaderBar(const cocos2d::Size& visible_size,
   std::string current_title = "雾港码头";
   if (data_.route != nullptr) {
       current_title =
-          MapNodeName(data_.route->CurrentNode().id);
+          data_.route->CurrentNode().title;
   }
   auto* title_label = ui_helper::CreateLabel(
       "第一章 · 雾港    |    " + current_title,
@@ -1102,7 +1068,7 @@ void MapScene::BuildMapBoard(
         }
 
         auto name = ui_helper::CreateLabel(
-            node.elite ? std::string("精英 · ") + MapNodeName(node.id) : MapNodeName(node.id),
+            node.elite ? std::string("精英 · ") + node.title : node.title,
             node.elite ? 16.0f : (boss ? 20.0f : 18.0f),
             node.elite ? Color4B(255, 199, 104, 255) : nameColor);
 

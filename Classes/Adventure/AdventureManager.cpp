@@ -62,11 +62,14 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
 }
 
 bool AdventureManager::ChooseCampHeal(int heal_amount) {
-  if (step_ != AdventureStep::Camp || heal_amount <= 0 ||
-      (map_.CurrentNode().elite && heal_amount != kRestHeal)) {
+  if (step_ != AdventureStep::Camp || heal_amount != kRestHeal) {
     return false;
   }
-  hero_.hp = std::min(max_hp_, hero_.hp + heal_amount);
+  // 与营地按钮一致。满血且遗物已领完时，允许用“继续冒险”离开。
+  if (hero_.hp == max_hp_ && !AvailableCampRelics().empty()) {
+    return false;
+  }
+  hero_.hp += std::min(kRestHeal, max_hp_ - hero_.hp);
   step_ = AdventureStep::Map;
   return true;
 }
