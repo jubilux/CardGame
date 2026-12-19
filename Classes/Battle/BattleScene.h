@@ -227,4 +227,40 @@ private:
 
     // 清除所有飘字
     void ClearFloatingTexts();
+    // =====================================
+// 战斗视觉特效
+// =====================================
+
+// 攻击斩击
+    void PlaySlashEffect(
+        EntityId target,
+        bool heavy);
+
+    // 命中火花与碎片
+    void PlayBurstEffect(
+        const cocos2d::Vec2& position,
+        const cocos2d::Color4F& color,
+        int count,
+        float distance);
+
+    // 扩散冲击波
+    void PlayShockwaveEffect(
+        const cocos2d::Vec2& position,
+        const cocos2d::Color4F& color,
+        float radius,
+        float duration);
+
+    // 护盾生成及格挡
+    void PlayShieldEffect(
+        EntityId target,
+        bool broken);
+
+    // 中毒效果
+    void PlayPoisonEffect(
+        EntityId target,
+        bool explode);
+
+    // Boss 狂暴效果
+    void PlayEnrageEffect(
+        EntityId target);
 };

@@ -2406,10 +2406,15 @@ float BattleScene::PlayBattleEvent(
                 CallFunc::create(
                     [this, event]()
                     {
+                        // 攻击命中时播放斩击
+                        PlaySlashEffect(
+                            event.target_id,
+                            event.value >= 10);
+
                         // 目标受击震动
                         PlayHitAnimation(event.target_id);
 
-                        // 使用已有的飘字系统
+                        // 伤害飘字
                         PlayFloatingEffect(event);
                     }),
 
@@ -2444,6 +2449,11 @@ float BattleScene::PlayBattleEvent(
             // 部分格挡时，只让后面的伤害事件播放攻击动作
             if (hasDamage)
             {
+                // 本次攻击击穿护盾
+                PlayShieldEffect(
+                    event.target_id,
+                    true);
+
                 PlayFloatingEffect(event);
 
                 return 0.05f;
@@ -2462,6 +2472,11 @@ float BattleScene::PlayBattleEvent(
                 CallFunc::create(
                     [this, event]()
                     {
+                        // 蓝色格挡护盾
+                        PlayShieldEffect(
+                            event.target_id,
+                            false);
+
                         PlayFloatingEffect(event);
                     }),
 
@@ -2480,7 +2495,14 @@ float BattleScene::PlayBattleEvent(
 
         case BattleEventType::GainBlock:
         {
-            PlayFloatingEffect(event);
+            if (event.value > 0)
+            {
+                PlayShieldEffect(
+                    target,
+                    false);
+
+                PlayFloatingEffect(event);
+            }
 
             return 0.15f;
         }
@@ -2491,7 +2513,14 @@ float BattleScene::PlayBattleEvent(
 
         case BattleEventType::ApplyPoison:
         {
-            PlayFloatingEffect(event);
+            if (event.value > 0)
+            {
+                PlayPoisonEffect(
+                    target,
+                    false);
+
+                PlayFloatingEffect(event);
+            }
 
             return 0.15f;
         }
@@ -2502,9 +2531,38 @@ float BattleScene::PlayBattleEvent(
 
         case BattleEventType::PoisonDamage:
         {
-            PlayHitAnimation(target);
+            if (event.value > 0)
+            {
+                PlayHitAnimation(target);
 
-            PlayFloatingEffect(event);
+                PlayPoisonEffect(
+                    target,
+                    false);
+
+                PlayShockwaveEffect(
+                    [this, target]()
+                    {
+                        Vec2 position;
+
+                        if (GetEntityPosition(
+                            target,
+                            position))
+                        {
+                            return position;
+                        }
+
+                        return Vec2(640, 360);
+                    }(),
+                        Color4F(
+                            0.40f,
+                            0.95f,
+                            0.10f,
+                            0.75f),
+                        75.0f,
+                        0.25f);
+
+                PlayFloatingEffect(event);
+            }
 
             return 0.25f;
         }
@@ -2515,9 +2573,16 @@ float BattleScene::PlayBattleEvent(
 
         case BattleEventType::ConsumePoison:
         {
-            PlayFloatingEffect(event);
+            if (event.value > 0)
+            {
+                PlayPoisonEffect(
+                    target,
+                    true);
 
-            return 0.0f;
+                PlayFloatingEffect(event);
+            }
+
+            return 0.18f;
         }
 
         // =====================================
@@ -2566,15 +2631,20 @@ float BattleScene::PlayBattleEvent(
 
         case BattleEventType::BossEnrage:
         {
+            // 狂暴冲击波
+            PlayEnrageEffect(target);
+
+            // 狂暴提示
             ShowFloatingText(
                 target,
                 "狂暴！",
                 Color4B(255, 65, 35, 255),
                 42.0f);
 
+            // 轻微震动
             PlayHitAnimation(target);
 
-            return 0.45f;
+            return 0.55f;
         }
 
         // =====================================
@@ -3134,4 +3204,828 @@ void BattleScene::PlayHitAnimation(EntityId id)
     shake->setTag(kMotionTag);
 
     node->runAction(shake);
+}
+// =========================================
+// 通用爆裂粒子特效
+// =========================================
+
+void BattleScene::PlayBurstEffect(
+    const Vec2& position,
+    const Color4F& color,
+    int count,
+    float distance)
+{
+    if (!floating_layer_ || count <= 0)
+    {
+        return;
+    }
+
+    constexpr float pi = 3.14159265f;
+
+    for (int i = 0; i < count; ++i)
+    {
+        auto particle = DrawNode::create();
+
+        const float angle =
+            2.0f * pi * i / count +
+            RandomHelper::random_real(
+                -0.20f,
+                0.20f);
+
+        const float speed =
+            RandomHelper::random_real(
+                distance * 0.45f,
+                distance);
+
+        const float duration =
+            RandomHelper::random_real(
+                0.20f,
+                0.42f);
+
+        const float length =
+            RandomHelper::random_real(
+                5.0f,
+                15.0f);
+
+        const Vec2 direction(
+            std::cos(angle),
+            std::sin(angle));
+
+        // 外层光晕
+        particle->drawSegment(
+            Vec2::ZERO,
+            direction * length,
+            2.8f,
+            Color4F(
+                color.r,
+                color.g,
+                color.b,
+                0.28f));
+
+        // 明亮粒子主体
+        particle->drawSegment(
+            Vec2::ZERO,
+            direction * length,
+            1.2f,
+            color);
+
+        particle->setPosition(position);
+
+        floating_layer_->addChild(
+            particle,
+            -1);
+
+        // 向外扩散并逐渐消失
+        auto move = EaseSineOut::create(
+            MoveBy::create(
+                duration,
+                direction * speed));
+
+        auto fade = FadeOut::create(duration);
+
+        auto shrink = ScaleTo::create(
+            duration,
+            0.25f);
+
+        particle->runAction(
+            Sequence::create(
+
+                Spawn::create(
+                    move,
+                    fade,
+                    shrink,
+                    nullptr),
+
+                RemoveSelf::create(),
+
+                nullptr));
+    }
+}
+// =========================================
+// 圆形冲击波
+// =========================================
+
+void BattleScene::PlayShockwaveEffect(
+    const Vec2& position,
+    const Color4F& color,
+    float radius,
+    float duration)
+{
+    if (!floating_layer_)
+    {
+        return;
+    }
+
+    auto wave = DrawNode::create();
+
+    constexpr int segments = 56;
+
+    constexpr float pi = 3.14159265f;
+
+    Vec2 previous(radius, 0);
+
+    for (int i = 1; i <= segments; ++i)
+    {
+        const float angle =
+            2.0f * pi * i / segments;
+
+        const Vec2 next(
+            std::cos(angle) * radius,
+            std::sin(angle) * radius);
+
+        // 外层柔光
+        wave->drawSegment(
+            previous,
+            next,
+            5.0f,
+            Color4F(
+                color.r,
+                color.g,
+                color.b,
+                0.12f));
+
+        // 主体亮线
+        wave->drawSegment(
+            previous,
+            next,
+            1.8f,
+            color);
+
+        previous = next;
+    }
+
+    wave->setPosition(position);
+
+    wave->setScale(0.15f);
+
+    floating_layer_->addChild(wave, -2);
+
+    auto expand = EaseSineOut::create(
+        ScaleTo::create(
+            duration,
+            1.0f));
+
+    auto fade = FadeOut::create(duration);
+
+    wave->runAction(
+        Sequence::create(
+
+            Spawn::create(
+                expand,
+                fade,
+                nullptr),
+
+            RemoveSelf::create(),
+
+            nullptr));
+}
+// =========================================
+// 斩击特效
+// =========================================
+
+void BattleScene::PlaySlashEffect(
+    EntityId target,
+    bool heavy)
+{
+    if (!floating_layer_)
+    {
+        return;
+    }
+
+    Vec2 position;
+
+    if (!GetEntityPosition(target, position))
+    {
+        return;
+    }
+
+    // 普通攻击与重击使用不同颜色
+    const Color4F mainColor =
+        heavy
+        ? Color4F(1.0f, 0.45f, 0.12f, 1.0f)
+        : Color4F(1.0f, 0.88f, 0.55f, 1.0f);
+
+    const Color4F coreColor(
+        1.0f,
+        1.0f,
+        0.95f,
+        1.0f);
+
+    // =====================================
+    // 绘制一道刀光
+    // =====================================
+
+    auto createSlash =
+        [this, position, mainColor, coreColor](
+            bool reverse,
+            float scale)
+        {
+            auto slash = DrawNode::create();
+
+            const float direction =
+                reverse ? -1.0f : 1.0f;
+
+            const Vec2 start(
+                -82.0f * direction * scale,
+                -72.0f * scale);
+
+            const Vec2 end(
+                82.0f * direction * scale,
+                72.0f * scale);
+
+            const Vec2 middle =
+                (start + end) * 0.5f;
+
+            const Vec2 delta =
+                (end - start).getNormalized();
+
+            const Vec2 normal(
+                -delta.y,
+                delta.x);
+
+            // 外层发光刀痕
+            Vec2 outer[] =
+            {
+                start,
+                middle + normal * (13.0f * scale),
+                end,
+                middle - normal * (13.0f * scale)
+            };
+
+            slash->drawSolidPoly(
+                outer,
+                4,
+                Color4F(
+                    mainColor.r,
+                    mainColor.g,
+                    mainColor.b,
+                    0.25f));
+
+            // 中间刀光
+            Vec2 inner[] =
+            {
+                start,
+                middle + normal * (6.0f * scale),
+                end,
+                middle - normal * (6.0f * scale)
+            };
+
+            slash->drawSolidPoly(
+                inner,
+                4,
+                mainColor);
+
+            // 白色高光
+            slash->drawSegment(
+                start * 0.83f,
+                end * 0.83f,
+                1.8f,
+                coreColor);
+
+            slash->setPosition(position);
+
+            slash->setScale(0.45f);
+
+            floating_layer_->addChild(
+                slash,
+                -1);
+
+            // 刀光瞬间展开并消失
+            slash->runAction(
+                Sequence::create(
+
+                    EaseExponentialOut::create(
+                        ScaleTo::create(
+                            0.07f,
+                            1.0f)),
+
+                    Spawn::create(
+
+                        FadeOut::create(0.16f),
+
+                        ScaleTo::create(
+                            0.16f,
+                            1.15f),
+
+                        nullptr),
+
+                    RemoveSelf::create(),
+
+                    nullptr));
+        };
+
+    // 普通攻击单道斩击
+    createSlash(
+        false,
+        heavy ? 1.15f : 0.92f);
+
+    // 重击额外交叉斩击
+    if (heavy)
+    {
+        createSlash(true, 1.05f);
+
+        PlayShockwaveEffect(
+            position,
+            Color4F(
+                1.0f,
+                0.45f,
+                0.10f,
+                0.85f),
+            125.0f,
+            0.32f);
+    }
+
+    // 命中火花
+    PlayBurstEffect(
+        position,
+        mainColor,
+        heavy ? 22 : 12,
+        heavy ? 115.0f : 75.0f);
+}
+// =========================================
+// 护盾生成、格挡、破碎特效
+// =========================================
+
+void BattleScene::PlayShieldEffect(
+    EntityId target,
+    bool broken)
+{
+    if (!floating_layer_)
+    {
+        return;
+    }
+
+    Vec2 position;
+
+    if (!GetEntityPosition(target, position))
+    {
+        return;
+    }
+
+    const Color4F blue(
+        0.30f,
+        0.75f,
+        1.0f,
+        1.0f);
+
+    // =====================================
+    // 护盾破碎
+    // =====================================
+
+    if (broken)
+    {
+        PlayBurstEffect(
+            position,
+            blue,
+            20,
+            110.0f);
+
+        PlayShockwaveEffect(
+            position,
+            Color4F(
+                0.40f,
+                0.85f,
+                1.0f,
+                0.80f),
+            95.0f,
+            0.30f);
+
+        return;
+    }
+
+    // =====================================
+    // 六边形护盾
+    // =====================================
+
+    auto shield = DrawNode::create();
+
+    constexpr float pi = 3.14159265f;
+
+    Vec2 points[6];
+
+    for (int i = 0; i < 6; ++i)
+    {
+        const float angle =
+            pi / 6.0f +
+            i * pi / 3.0f;
+
+        points[i] = Vec2(
+            std::cos(angle) * 78.0f,
+            std::sin(angle) * 98.0f);
+    }
+
+    // 半透明内部
+    shield->drawSolidPoly(
+        points,
+        6,
+        Color4F(
+            0.12f,
+            0.55f,
+            1.0f,
+            0.18f));
+
+    for (int i = 0; i < 6; ++i)
+    {
+        const Vec2 a = points[i];
+
+        const Vec2 b =
+            points[(i + 1) % 6];
+
+        // 外层光晕
+        shield->drawSegment(
+            a,
+            b,
+            5.0f,
+            Color4F(
+                0.15f,
+                0.65f,
+                1.0f,
+                0.20f));
+
+        // 主体蓝色边框
+        shield->drawSegment(
+            a,
+            b,
+            1.8f,
+            blue);
+
+        // 内层细线
+        shield->drawSegment(
+            a * 0.90f,
+            b * 0.90f,
+            0.8f,
+            Color4F(
+                0.60f,
+                0.90f,
+                1.0f,
+                0.75f));
+    }
+
+    // =====================================
+    // 中央盾牌纹样
+    // =====================================
+
+    Vec2 emblem[] =
+    {
+        Vec2(-18, 15),
+        Vec2(0, 22),
+        Vec2(18, 15),
+        Vec2(16, -5),
+        Vec2(0, -23),
+        Vec2(-16, -5)
+    };
+
+    shield->drawSolidPoly(
+        emblem,
+        6,
+        Color4F(
+            0.15f,
+            0.55f,
+            0.95f,
+            0.55f));
+
+    shield->drawPoly(
+        emblem,
+        6,
+        true,
+        Color4F(
+            0.75f,
+            0.95f,
+            1.0f,
+            1.0f));
+
+    shield->drawSegment(
+        Vec2(0, 14),
+        Vec2(0, -12),
+        1.8f,
+        Color4F::WHITE);
+
+    shield->drawSegment(
+        Vec2(-10, 5),
+        Vec2(10, 5),
+        1.8f,
+        Color4F::WHITE);
+
+    shield->setPosition(position);
+
+    shield->setScale(0.55f);
+
+    floating_layer_->addChild(
+        shield,
+        -1);
+
+    shield->runAction(
+        Sequence::create(
+
+            EaseBackOut::create(
+                ScaleTo::create(
+                    0.16f,
+                    1.0f)),
+
+            DelayTime::create(0.08f),
+
+            Spawn::create(
+
+                FadeOut::create(0.24f),
+
+                ScaleTo::create(
+                    0.24f,
+                    1.12f),
+
+                nullptr),
+
+            RemoveSelf::create(),
+
+            nullptr));
+}
+// =========================================
+// 中毒与引爆特效
+// =========================================
+
+void BattleScene::PlayPoisonEffect(
+    EntityId target,
+    bool explode)
+{
+    if (!floating_layer_)
+    {
+        return;
+    }
+
+    Vec2 position;
+
+    if (!GetEntityPosition(target, position))
+    {
+        return;
+    }
+
+    const Color4F green(
+        0.45f,
+        1.0f,
+        0.20f,
+        1.0f);
+
+    // =====================================
+    // 中毒引爆
+    // =====================================
+
+    if (explode)
+    {
+        PlayBurstEffect(
+            position,
+            green,
+            26,
+            120.0f);
+
+        PlayShockwaveEffect(
+            position,
+            Color4F(
+                0.40f,
+                1.0f,
+                0.12f,
+                0.85f),
+            115.0f,
+            0.38f);
+    }
+
+    // =====================================
+    // 绿色毒液气泡
+    // =====================================
+
+    const int count =
+        explode ? 18 : 10;
+
+    for (int i = 0; i < count; ++i)
+    {
+        auto bubble = DrawNode::create();
+
+        const float radius =
+            RandomHelper::random_real(
+                3.0f,
+                8.0f);
+
+        const float offsetX =
+            RandomHelper::random_real(
+                -58.0f,
+                58.0f);
+
+        const float offsetY =
+            RandomHelper::random_real(
+                -65.0f,
+                20.0f);
+
+        const float duration =
+            RandomHelper::random_real(
+                0.40f,
+                0.75f);
+
+        const float rise =
+            RandomHelper::random_real(
+                55.0f,
+                120.0f);
+
+        // 外层毒雾
+        bubble->drawSolidCircle(
+            Vec2::ZERO,
+            radius * 1.7f,
+            0,
+            24,
+            Color4F(
+                0.22f,
+                0.85f,
+                0.08f,
+                0.16f));
+
+        // 气泡主体
+        bubble->drawSolidCircle(
+            Vec2::ZERO,
+            radius,
+            0,
+            24,
+            Color4F(
+                0.30f,
+                0.90f,
+                0.12f,
+                0.70f));
+
+        // 气泡外框
+        bubble->drawCircle(
+            Vec2::ZERO,
+            radius,
+            0,
+            24,
+            false,
+            green);
+
+        // 气泡高光
+        bubble->drawSolidCircle(
+            Vec2(
+                -radius * 0.30f,
+                radius * 0.30f),
+            radius * 0.30f,
+            0,
+            12,
+            Color4F(
+                0.80f,
+                1.0f,
+                0.60f,
+                0.90f));
+
+        bubble->setPosition(
+            position +
+            Vec2(offsetX, offsetY));
+
+        bubble->setScale(0.20f);
+
+        floating_layer_->addChild(
+            bubble,
+            -1);
+
+        const float drift =
+            RandomHelper::random_real(
+                -24.0f,
+                24.0f);
+
+        bubble->runAction(
+            Sequence::create(
+
+                DelayTime::create(
+                    RandomHelper::random_real(
+                        0.0f,
+                        0.12f)),
+
+                Spawn::create(
+
+                    EaseSineOut::create(
+                        MoveBy::create(
+                            duration,
+                            Vec2(drift, rise))),
+
+                    ScaleTo::create(
+                        duration,
+                        1.25f),
+
+                    FadeOut::create(duration),
+
+                    nullptr),
+
+                RemoveSelf::create(),
+
+                nullptr));
+    }
+}
+// =========================================
+// Boss 狂暴特效
+// =========================================
+
+void BattleScene::PlayEnrageEffect(
+    EntityId target)
+{
+    if (!floating_layer_)
+    {
+        return;
+    }
+
+    Vec2 position;
+
+    if (!GetEntityPosition(target, position))
+    {
+        return;
+    }
+
+    // 第一层红色冲击波
+    PlayShockwaveEffect(
+        position,
+        Color4F(
+            1.0f,
+            0.10f,
+            0.06f,
+            0.90f),
+        165.0f,
+        0.45f);
+
+    // 第二层橙色冲击波
+    PlayShockwaveEffect(
+        position,
+        Color4F(
+            1.0f,
+            0.55f,
+            0.08f,
+            0.85f),
+        115.0f,
+        0.30f);
+
+    // 爆裂火花
+    PlayBurstEffect(
+        position,
+        Color4F(
+            1.0f,
+            0.32f,
+            0.08f,
+            1.0f),
+        32,
+        155.0f);
+
+    // Boss 脚下红色能量光环
+    auto aura = DrawNode::create();
+
+    aura->drawSolidCircle(
+        Vec2::ZERO,
+        115,
+        0,
+        64,
+        Color4F(
+            1.0f,
+            0.08f,
+            0.03f,
+            0.20f));
+
+    aura->drawCircle(
+        Vec2::ZERO,
+        115,
+        0,
+        64,
+        false,
+        Color4F(
+            1.0f,
+            0.35f,
+            0.08f,
+            0.95f));
+
+    Vec2 ground = position;
+
+    if (auto* enemy = FindEnemyView(target))
+    {
+        const auto size =
+            enemy->getContentSize();
+
+        ground = convertToNodeSpace(
+            enemy->convertToWorldSpace(
+                Vec2(
+                    size.width * 0.5f,
+                    0)));
+    }
+
+    aura->setPosition(ground);
+
+    aura->setScaleX(0.40f);
+    aura->setScaleY(0.08f);
+
+    floating_layer_->addChild(
+        aura,
+        -2);
+
+    aura->runAction(
+        Sequence::create(
+
+            EaseSineOut::create(
+                ScaleTo::create(
+                    0.25f,
+                    1.25f,
+                    0.24f)),
+
+            FadeOut::create(0.40f),
+
+            RemoveSelf::create(),
+
+            nullptr));
 }
