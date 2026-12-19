@@ -38,9 +38,9 @@ void BattleHUDLayer::CreateBackground()
     auto background = LayerColor::create(
         Color4B(8, 14, 24, 218),
         1280,
-        88);
+        66);
 
-    background->setPosition(0, 632);
+    background->setPosition(0, 654);
 
     addChild(background, -2);
 
@@ -56,35 +56,35 @@ void BattleHUDLayer::CreateBackground()
 
     // 底部阴影
     decoration->drawSolidRect(
-        Vec2(0, 625),
-        Vec2(1280, 632),
+        Vec2(0, 647),
+        Vec2(1280, 654),
         Color4F(0, 0, 0, 0.20f));
 
     // 底部金色主线
     decoration->drawSegment(
-        Vec2(0, 632),
-        Vec2(1280, 632),
+        Vec2(0, 654),
+        Vec2(1280, 654),
         1.3f,
         gold);
 
     // 内侧装饰线
     decoration->drawSegment(
-        Vec2(0, 636),
-        Vec2(1280, 636),
+        Vec2(0, 658),
+        Vec2(1280, 658),
         0.6f,
         darkGold);
 
     // 回合区域分隔线
     decoration->drawSegment(
-        Vec2(182, 646),
-        Vec2(182, 706),
+        Vec2(182, 664),
+        Vec2(182, 710),
         0.8f,
         gold);
 
     // 操作按钮区域分隔线
     decoration->drawSegment(
-        Vec2(955, 646),
-        Vec2(955, 706),
+        Vec2(955, 664),
+        Vec2(955, 710),
         0.8f,
         gold);
 
@@ -106,10 +106,10 @@ void BattleHUDLayer::CreateBackground()
                 gold);
         };
 
-    diamond(182, 676);
-    diamond(955, 676);
+    diamond(182, 687);
+    diamond(955, 687);
 
-    diamond(640, 632);
+    diamond(640, 654);
 }
 
 void BattleHUDLayer::CreateLabels()
@@ -120,10 +120,10 @@ void BattleHUDLayer::CreateLabels()
 
     round_label_ = ui_helper::CreateLabel(
         "第 1 回合",
-        25,
+        22,
         Color4B(255, 221, 150, 255));
 
-    round_label_->setPosition(90, 693);
+    round_label_->setPosition(90, 700);
 
     round_label_->enableShadow(
         Color4B(0, 0, 0, 230),
@@ -138,10 +138,10 @@ void BattleHUDLayer::CreateLabels()
 
     turn_label_ = ui_helper::CreateLabel(
         "准备中",
-        18,
+        16,
         Color4B(130, 238, 183, 255));
 
-    turn_label_->setPosition(90, 658);
+    turn_label_->setPosition(90, 673);
 
     addChild(turn_label_, 2);
 
@@ -154,7 +154,7 @@ void BattleHUDLayer::CreateLabels()
         player_labels_[i] =
             ui_helper::CreateLabel(
                 "",
-                18,
+                16,
                 Color4B::WHITE);
 
         player_labels_[i]->setAnchorPoint(
@@ -162,7 +162,7 @@ void BattleHUDLayer::CreateLabels()
 
         player_labels_[i]->setPosition(
             210,
-            693 - i * 34);
+            700 - i * 26);
 
         player_labels_[i]->enableShadow(
             Color4B(0, 0, 0, 220),
@@ -231,7 +231,7 @@ void BattleHUDLayer::CreateButtons()
 {
     menu_button_ = ui_helper::CreateButton(
         "返回菜单",
-        Size(132, 48),
+        Size(120, 38),
         [this]()
         {
             if (on_menu_)
@@ -240,13 +240,14 @@ void BattleHUDLayer::CreateButtons()
             }
         });
 
-    menu_button_->setPosition(Vec2(1040, 676));
+    menu_button_->setPosition(Vec2(1040, 687));
+    menu_button_->setTitleFontSize(18);
 
     addChild(menu_button_);
 
     restart_button_ = ui_helper::CreateButton(
         "重新开始",
-        Size(132, 48),
+        Size(120, 38),
         [this]()
         {
             if (on_restart_)
@@ -255,7 +256,8 @@ void BattleHUDLayer::CreateButtons()
             }
         });
 
-    restart_button_->setPosition(Vec2(1195, 676));
+    restart_button_->setPosition(Vec2(1195, 687));
+    restart_button_->setTitleFontSize(18);
 
     addChild(restart_button_);
 
@@ -453,13 +455,13 @@ void BattleHUDLayer::Refresh(
         // 单人模式垂直居中
         if (singlePlayer)
         {
-            label->setPosition(215, 676);
+            label->setPosition(215, 687);
         }
         else
         {
             label->setPosition(
                 205,
-                693 - static_cast<float>(i) * 34);
+                700 - static_cast<float>(i) * 26);
         }
 
         // 玩家状态颜色

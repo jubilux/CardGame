@@ -188,7 +188,7 @@ bool BattleScene::CreateBattleAreas()
 
     // 设置遗物栏位置
     relic_layer_->setPosition(
-        Vec2(25, 570));
+        Vec2(25, 592));
 
     // 遗物说明框需要显示在手牌上方
     addChild(relic_layer_, 9);
@@ -792,7 +792,7 @@ void BattleScene::RefreshPlayers()
                 static_cast<float>(i) * 230.0f
                 : 260.0f;
 
-            const float y = 390.0f;
+            const float y = 360.0f;
 
             CreatePlayerView(
                 player_views_[i],
@@ -867,7 +867,7 @@ void BattleScene::CreatePlayerView(
 
     view.shadow->drawSolidCircle(
         Vec2::ZERO,
-        72.0f,
+        65.0f,
         0.0f,
         48,
         Color4F(0, 0, 0, 0.40f));
@@ -920,9 +920,13 @@ void BattleScene::CreatePlayerView(
 
         const float max_height = 245.0f;
 
+        // 角色立绘整体缩放比例
+        constexpr float kPlayerArtScale = 0.90f;
+
         view.base_scale = std::min(
             max_width / size.width,
-            max_height / size.height);
+            max_height / size.height)
+            * kPlayerArtScale;
 
         // 以脚底为缩放中心
         view.portrait->setAnchorPoint(
@@ -1006,7 +1010,7 @@ void BattleScene::CreatePlayerView(
             Color4B(255, 226, 166, 255));
 
     view.name_label->setPosition(
-        Vec2(0, 136));
+        Vec2(0, 112));
 
     view.name_label->enableShadow(
         Color4B(0, 0, 0, 255),
@@ -1419,7 +1423,9 @@ void BattleScene::RefreshEnemies()
 
         // 单个敌人时靠右，多个敌人时避免遮挡战斗日志
         const float centerX =
-            count == 1 ? 960.0f : 855.0f;
+            count == 1 ? 1000.0f :
+            count == 2 ? 885.0f :
+            855.0f;
 
         const float start_x =
             centerX -
@@ -1457,7 +1463,7 @@ void BattleScene::RefreshEnemies()
             view->setPosition(
                 formation_start_x +
                 static_cast<float>(i) * formation_spacing,
-                258.0f);
+                228.0f);
 
             enemy_area_->addChild(view);
 
