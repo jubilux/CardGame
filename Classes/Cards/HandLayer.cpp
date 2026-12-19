@@ -11,6 +11,9 @@ namespace {
 constexpr float kPreviewBottom = 18;
 constexpr float kMaxAngle = 12;
 constexpr float kThreshold = 10;
+constexpr float kMinimumHandHeight = 147;
+constexpr float kMaximumHandHeight = 235;
+constexpr int kDynamicHandRange = 15;
 constexpr int kSlide = 721;
 constexpr int kDraw = 722;
 constexpr float kFlight = .22f, kStagger = .07f, kHold = .35f, kReturn = .24f;
@@ -21,6 +24,15 @@ bool Aimed(TargetType target) {
 bool Visible(const Node* n) {
     for (; n; n = n->getParent()) if (!n->isVisible()) return false;
     return true;
+}
+float RestingHeight(int count) {
+    if (count <= 1) return kMaximumHandHeight;
+    return std::max(kMinimumHandHeight,
+        kMaximumHandHeight - (count - 1) *
+        (kMaximumHandHeight - kMinimumHandHeight) / kDynamicHandRange);
+}
+float RestingScale(int count) {
+    return RestingHeight(count) / kMinimumHandHeight;
 }
 }
 
@@ -74,6 +86,7 @@ void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
             next.push_back(*old);
             next.back().previous_position = old->view->getPosition();
             next.back().previous_rotation = old->view->getRotation();
+            next.back().fresh = false;
             old->view = nullptr;
             continue;
         }
@@ -87,12 +100,14 @@ void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
         view->setName("hand." + std::to_string(c.instance_id));
         addChild(view);
         next.push_back({c, view, info->target, info->cost});
+        next.back().fresh = true;
     }
     for (auto& old : slots_) if (old.view) old.view->removeFromParent();
     slots_ = std::move(next);
     if (!Find(hover_)) hover_ = 0;
     if (!Find(pending_)) pending_ = 0;
-    Layout(true);
+    // 新牌直接出现在槽位；复用牌因张数变化而移动、缩放时走过渡。
+    Layout(false);
 }
 
 CardInstanceId HandLayer::Pick(const Vec2& world) {
@@ -116,12 +131,17 @@ void HandLayer::Layout(bool instant) {
     if (drawing_ || slots_.empty()) return;
     const auto size = getContentSize();
     const int count = static_cast<int>(slots_.size());
-    constexpr float height = CardView::kHandHeight;
-    constexpr float width = height * 5 / 7;
+    const float height = RestingHeight(count);
+    const float width = height * 5 / 7;
+    const float rest_scale = RestingScale(count);
+    const float base_scale = CardView::kHandHeight / 700;
     constexpr float previewHalf = CardView::kPreviewHeight * 5 / 14;
     constexpr float previewY = kPreviewBottom + CardView::kPreviewHeight / 2 - CardView::kPreviewLift;
-    // 两端保留四分之一张牌的中心边距，常规五张牌只轻微重叠。
-    const float span = std::max(0.f, size.width - width / 2);
+    // 放大后的旋转外缘也留在 920 宽手牌区内，不侵入抽牌堆和弃牌堆。
+    const float fan_angle = std::min(kMaxAngle, 3.f * (count - 1));
+    const float radians = CC_DEGREES_TO_RADIANS(fan_angle);
+    const float edge = (width * std::cos(radians) + height * std::sin(radians)) * .5f;
+    const float span = std::max(0.f, size.width - 2 * edge);
     const float step = count == 1 ? 0.f : std::min(span / (count-1), height * .64f);
     const auto focus = pressed_ ? pressed_ : hover_;
     auto* active = Find(focus);
@@ -129,7 +149,6 @@ void HandLayer::Layout(bool instant) {
     const bool spread = active && (!dragging_ || Aimed(active->target));
     const float first = (size.width - step*(count-1)) / 2;
     // 左右各自均摊让位距离，避免把全部遮挡集中在紧邻预览的两张牌上。
-    const float edge = width / 4;
     const float clearance = previewHalf + width / 2 + 8;
     const float available = std::max(0.f, span - 2*clearance);
     const float minGap = std::min(42.f, available / std::max(1, count-3));
@@ -149,14 +168,16 @@ void HandLayer::Layout(bool instant) {
         const auto id = s.card.instance_id;
         auto* v = s.view;
         const bool drag = dragging_ && id == pressed_;
-        const bool expand = id == focus && (!drag || Aimed(s.target));
+        const bool expand = id == focus;
         const bool down = id == pressed_ && !attempted_;
+        const bool snap = instant || s.fresh;
         using F = CardView::Focus;
         F state = F::Idle;
         if (drag) state = valid_ ? F::Valid : F::Drag;
         else if (down) state = F::Press;
         else if (id == hover_) state = F::Hover;
-        v->ApplyVisualState(state, expand, turn_ && energy_ >= s.cost, turn_ && energy_ < s.cost);
+        v->ApplyVisualState(state, expand, turn_ && energy_ >= s.cost, turn_ && energy_ < s.cost,
+                            rest_scale, snap || drag);
         v->setLocalZOrder(id == focus ? count+1 : i);
         float x = first + i*step;
         const float u = count == 1 ? 0.f : 2.f*i/(count-1) - 1;
@@ -176,15 +197,18 @@ void HandLayer::Layout(bool instant) {
         v->stopActionByTag(kSlide);
         if (drag && !Aimed(s.target)) {
             v->setRotation(0);
+            v->setScale(base_scale);
+            s.fresh = false;
             continue;
         }
         const Vec2 position(x, expand ? previewY : y);
         const float rotation = expand ? 0 : angle;
         // 指向牌起拖后场景立即读取一次箭头锚点。
-        if (instant || drag || (v->getPosition().distance(position) < .5f &&
+        if (snap || drag || (v->getPosition().distance(position) < .5f &&
                                 std::abs(v->getRotation()-rotation) < .1f)) {
             v->setPosition(position);
             v->setRotation(rotation);
+            v->setScale(base_scale);
             if (s.previous_position == Vec2::ZERO) {
                 s.previous_position = position;
                 s.previous_rotation = rotation;
@@ -195,6 +219,7 @@ void HandLayer::Layout(bool instant) {
             slide->setTag(kSlide);
             v->runAction(slide);
         }
+        s.fresh = false;
     }
 }
 
@@ -299,6 +324,9 @@ float HandLayer::PlayDrawAnimation(const std::vector<CardInstanceId>& ids) {
         std::min(175.f, 1170.f / count - 15.f);
     const float collect = kFlight + kStagger * (count - 1) + kHold;
     const float duration = collect + kReturn;
+    const float rest_scale = RestingScale(static_cast<int>(slots_.size()));
+    const float base_scale = CardView::kHandHeight / 700;
+    const float rest_outer_scale = RestingHeight(static_cast<int>(slots_.size())) / 700;
     const Vec2 origin = convertToNodeSpace(draw_);
     const Vec2 center = has_layout_ ? convertToNodeSpace(showcase_) :
         convertToNodeSpace(Director::getInstance()->getVisibleOrigin() +
@@ -321,11 +349,11 @@ float HandLayer::PlayDrawAnimation(const std::vector<CardInstanceId>& ids) {
                            slot.previous_rotation, view->getRotation(), i});
         if (i >= 0) {
             view->setLocalZOrder(100 + i);
-            view->ApplyVisualState(CardView::Focus::Idle, false, true, false);
+            view->ApplyVisualState(CardView::Focus::Idle, false, true, false, 1.f, true);
         }
     }
     drawing_ = true;
-    auto animate = [motions, origin, width, collect](float t) {
+    auto animate = [motions, origin, width, collect, rest_scale, base_scale, rest_outer_scale](float t) {
         float r = std::clamp((t - collect) / kReturn, 0.f, 1.f);
         r = r * r * (3 - 2 * r);
         for (const auto& m : motions) {
@@ -342,8 +370,9 @@ float HandLayer::PlayDrawAnimation(const std::vector<CardInstanceId>& ids) {
             Vec2 pos = origin.lerp(m.display, f) + Vec2(0, 38 * arc * arc);
             v->setPosition(pos.lerp(m.home, r));
             v->setRotation(-13 * (1 - f) + m.angle * r);
-            float scale = (49 + (width - 49) * f) / 500;
-            v->setScale(scale + (CardView::kHandHeight / 700 - scale) * r);
+            // 外层基准盒不变；内层从原有飞出尺寸过渡到当前张数的静止比例。
+            const float flight = (49 + (width - 49) * f) / 500;
+            v->visual_root_->setScale((flight + (rest_outer_scale - flight) * r) / base_scale);
         }
     };
     animate(0);

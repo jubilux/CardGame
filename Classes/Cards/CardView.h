@@ -32,7 +32,8 @@ private:
     static CardView* Build(CardId id, bool playable, bool selected,
                            std::function<void()> click, bool standalone);
     enum class Focus { Idle, Hover, Press, Selected, SelectedPress, Drag, Valid };
-    void ApplyVisualState(Focus focus, bool expanded, bool playable, bool insufficient);
+    void ApplyVisualState(Focus focus, bool expanded, bool playable, bool insufficient,
+                          float resting_scale = 1.f, bool snap_rest = false);
     bool Hit(const cocos2d::Vec2& world) const;
     void BindInput();
     void TriggerClick() const;
@@ -43,6 +44,7 @@ private:
     cocos2d::Label* cost_ = nullptr;
     Focus focus_ = Focus::Idle;
     bool expanded_ = false;
+    float resting_scale_ = 1.f;
     bool selected_ = false;
     bool pressed_ = false;
     bool moved_ = false;

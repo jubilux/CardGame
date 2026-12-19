@@ -307,19 +307,33 @@ CardView* CardView::Build(CardId id, bool playable, bool selected,
     return view;
 }
 
-void CardView::ApplyVisualState(Focus focus, bool expanded, bool playable, bool insufficient) {
+void CardView::ApplyVisualState(Focus focus, bool expanded, bool playable, bool insufficient,
+                                float resting_scale, bool snap_rest) {
     const bool pressed = focus == Focus::Press || focus == Focus::SelectedPress;
     const bool selected = focus == Focus::Selected || focus == Focus::SelectedPress;
+    if (resting_scale <= 0) resting_scale = 1.f;
+    const bool rest_changed = std::abs(resting_scale - resting_scale_) > .00001f;
+    resting_scale_ = resting_scale;
     Shade(body_, playable);
     cost_->setColor(insufficient ? Color3B(255, 85, 66) : Color3B(242, 248, 255));
-    // 外层的位置和基础比例由调用方控制，交互只改内部节点。
-    if (expanded != expanded_ || (expanded && focus != focus_)) {
-        const float scale = expanded ? kPreviewHeight / kHandHeight * (pressed ? .96f : 1.f) : 1.f;
-        const float lift = expanded ? (kPreviewLift - (pressed ? 6 : 0)) * 700 / kHandHeight : 0.f;
+    // 外层保持 105×147 的基准盒，供场景定位和箭头取点；交互只改内部节点。
+    // 静止时用 resting_scale 相对基准盒表现当前张数的牌面，预览回到固定 300 高。
+    if (expanded != expanded_ || (expanded && focus != focus_) || rest_changed) {
+        const float scale = expanded ? kPreviewHeight / kHandHeight * (pressed ? .96f : 1.f)
+                                     : resting_scale;
+        const float lift = expanded ? (kPreviewLift - (pressed ? 6.f : 0.f)) * 700 / kHandHeight : 0.f;
         const float duration = pressed ? .06f : .14f;
         visual_root_->stopAllActions();
-        visual_root_->runAction(EaseSineOut::create(ScaleTo::create(duration, scale)));
-        visual_root_->runAction(EaseSineOut::create(MoveTo::create(duration, kCenter + Vec2(0, lift))));
+        if (!expanded && snap_rest) {
+            visual_root_->setScale(scale);
+            visual_root_->setPosition(kCenter);
+        } else if (!expanded && !expanded_ && rest_changed) {
+            // 张数变化时，位置由 HandLayer 缓动，牌面尺寸在这里同步过渡。
+            visual_root_->runAction(EaseSineOut::create(ScaleTo::create(duration, scale)));
+        } else {
+            visual_root_->runAction(EaseSineOut::create(ScaleTo::create(duration, scale)));
+            visual_root_->runAction(EaseSineOut::create(MoveTo::create(duration, kCenter + Vec2(0, lift))));
+        }
     }
     if (focus_ != focus) {
         glow_->stopAllActions();
@@ -349,7 +363,8 @@ void CardView::TriggerClick() const {
 
 bool CardView::Hit(const Vec2& world) const {
     for (const Node* p = this; p; p = p->getParent()) if (!p->isVisible()) return false;
-    return Rect(0, 0, kSize.width, kSize.height).containsPoint(convertToNodeSpace(world));
+    // 静止牌面会大于基准盒，命中也按实际缩放后的牌面。
+    return Rect(0, 0, kSize.width, kSize.height).containsPoint(visual_root_->convertToNodeSpace(world));
 }
 
 void CardView::BindInput() {

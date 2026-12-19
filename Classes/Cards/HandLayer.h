@@ -34,6 +34,7 @@ public:
 
     bool init() override;
 
+    // 静止牌高随张数在 147..235 连续变化，悬停、按下和拖动使用固定的约 214×300 预览。
     // 战斗只接受拖拽。selected_id 和 on_card_click 仅为兼容保留，传 0 和 nullptr 即可。
     void Refresh(
         const PlayerSnapshot& player,
@@ -75,6 +76,7 @@ private:
         cocos2d::Rect home;
         cocos2d::Vec2 previous_position;
         float previous_rotation = 0;
+        bool fresh = false;
     };
     Slot* Find(CardInstanceId id);
     CardInstanceId Pick(const cocos2d::Vec2& world);
