@@ -1,11 +1,277 @@
 #include "BattleHUDLayer.h"
 #include "UI/UIHelper.h"
+#include "DeckPile.h"
+#include "Cards/CardView.h"
+#include "ui/UILayout.h"
+#include <algorithm>
 
 #include <string>
 #include <utility>
 #include <cmath>
 
 USING_NS_CC;
+
+// 牌堆浏览只属于 HUD，不另建源文件。
+namespace {
+    const Rect panel(106, 48, 1068, 624);
+    const Rect viewport(134, 86, 1012, 478);
+    const Rect closeHit(1062, 584, 94, 66);
+    const Color4B pileGold(251, 218, 148, 255);
+    const Color4B pale(192, 211, 231, 255);
+    constexpr int columns = 5;
+    constexpr float rowStep = 238;
+    constexpr float cardHeight = 222;
+}
+
+class BattleHUDLayer::PilePanel final : public cocos2d::Layer
+{
+public:
+    CREATE_FUNC(PilePanel);
+    bool init() override;
+    void Open(PileType type, const std::vector<CardId>& cards);
+    void Close();
+    bool IsOpen() const { return open_; }
+    void SetOnClose(std::function<void()> callback);
+
+private:
+    void RebuildGrid();
+    void ShowPreview(CardId id);
+    void HidePreview();
+    void ScrollBy(float distance);
+    int Hit(const cocos2d::Vec2& point) const;
+    cocos2d::Vec2 Local(const cocos2d::Vec2& world) const;
+    std::function<void()> on_close_;
+    std::vector<CardId> cards_;
+    std::vector<cocos2d::Vec2> centers_;
+    cocos2d::Node* grid_ = nullptr;
+    cocos2d::Node* preview_ = nullptr;
+    cocos2d::Label* title_ = nullptr;
+    cocos2d::Label* hint_ = nullptr;
+    cocos2d::Label* count_ = nullptr;
+    cocos2d::Label* empty_ = nullptr;
+    cocos2d::DrawNode* bar_ = nullptr;
+    PileType type_ = PileType::Draw;
+    CardId preview_id_ = 0;
+    float scroll_ = 0, max_scroll_ = 0;
+    bool open_ = false, moved_ = false;
+    int finger_ = -1;
+};
+
+Vec2 BattleHUDLayer::PilePanel::Local(const Vec2& world) const
+{
+    return convertToNodeSpace(world);
+}
+
+bool BattleHUDLayer::PilePanel::init()
+{
+    if (!Layer::init()) return false;
+    setVisible(false);
+    addChild(LayerColor::create(Color4B(2, 6, 14, 195), 1280, 720));
+    auto* frame = DrawNode::create();
+    addChild(frame, 1);
+    frame->drawSolidRect(Vec2(106, 48), Vec2(1174, 672), Color4F(.046f, .078f, .13f, .99f));
+    const Color4F line(.81f, .65f, .37f, 1);
+    frame->drawRect(Vec2(106, 48), Vec2(1174, 672), line);
+    frame->drawRect(Vec2(111, 53), Vec2(1169, 667), Color4F(.44f, .35f, .22f, 1));
+    frame->drawSegment(Vec2(135, 573), Vec2(1145, 573), .8f, line);
+    frame->drawRect(Vec2(1071, 599), Vec2(1147, 635), line);
+    auto label = [this](const char* text, float size, const Vec2& pos,
+        const Color4B& color) {
+            auto* l = ui_helper::CreateLabel(text, size, color);
+            l->setPosition(pos);
+            addChild(l, 3);
+            return l;
+        };
+    title_ = label("", 28, Vec2(640, 637), pileGold);
+    hint_ = label("", 16, Vec2(640, 598), pale);
+    count_ = label("", 19, Vec2(209, 617), pileGold);
+    label("关闭", 18, Vec2(1109, 617), pileGold);
+    label("滚轮或拖动浏览    ·    悬停或轻点放大    ·    Esc 关闭", 15, Vec2(640, 69), pale);
+    empty_ = label("", 24, Vec2(640, 327), pale);
+    auto* clip = ui::Layout::create();
+    clip->setAnchorPoint(Vec2::ZERO);
+    clip->setPosition(viewport.origin);
+    clip->setContentSize(viewport.size);
+    clip->setClippingEnabled(true);
+    clip->setClippingType(ui::Layout::ClippingType::SCISSOR);
+    clip->setTouchEnabled(false);
+    addChild(clip, 2);
+    grid_ = Node::create();
+    clip->addChild(grid_);
+    bar_ = DrawNode::create();
+    addChild(bar_, 4);
+    preview_ = Node::create();
+    addChild(preview_, 5);
+
+    // 同一监听器负责遮罩和滚动，避免触摸穿透到手牌或结束回合按钮。
+    auto* touch = EventListenerTouchOneByOne::create();
+    touch->setSwallowTouches(true);
+    touch->onTouchBegan = [this](Touch* t, Event*) {
+        if (!open_) return false;
+        if (finger_ < 0) { finger_ = t->getID(); moved_ = false; }
+        return true;
+        };
+    touch->onTouchMoved = [this](Touch* t, Event*) {
+        if (!open_ || t->getID() != finger_) return;
+        const auto start = Local(t->getStartLocation());
+        const auto now = Local(t->getLocation());
+        if (start.distance(now) > 10) moved_ = true;
+        if (moved_ && viewport.containsPoint(start))
+            ScrollBy(now.y - Local(t->getPreviousLocation()).y);
+        };
+    touch->onTouchEnded = [this](Touch* t, Event*) {
+        if (!open_ || t->getID() != finger_) return;
+        finger_ = -1;
+        const auto pt = Local(t->getLocation());
+        if (moved_ || pt.distance(Local(t->getStartLocation())) > 10) return;
+        if (closeHit.containsPoint(pt) || !panel.containsPoint(pt)) { Close(); return; }
+        int i = Hit(pt);
+        if (i < 0 || preview_id_ == cards_[i]) HidePreview();
+        else ShowPreview(cards_[i]);
+        };
+    touch->onTouchCancelled = [this](Touch* t, Event*) {
+        if (finger_ == t->getID()) finger_ = -1;
+        };
+    auto* dispatcher = getEventDispatcher();
+    dispatcher->addEventListenerWithSceneGraphPriority(touch, this);
+    auto* mouse = EventListenerMouse::create();
+    mouse->onMouseMove = [this](EventMouse* e) {
+        if (!open_) return;
+        e->stopPropagation();
+        if (finger_ >= 0) return;
+        int i = Hit(Local(Vec2(e->getCursorX(), e->getCursorY())));
+        if (i < 0) HidePreview();
+        else ShowPreview(cards_[i]);
+        };
+    mouse->onMouseScroll = [this](EventMouse* e) {
+        if (!open_) return;
+        e->stopPropagation();
+        ScrollBy(e->getScrollY() * 64.0f);
+        };
+    dispatcher->addEventListenerWithSceneGraphPriority(mouse, this);
+    auto* keys = EventListenerKeyboard::create();
+    keys->onKeyPressed = [this](EventKeyboard::KeyCode k, Event* e) {
+        if (!open_) return;
+        e->stopPropagation();
+        if (k == EventKeyboard::KeyCode::KEY_ESCAPE) Close();
+        };
+    dispatcher->addEventListenerWithSceneGraphPriority(keys, this);
+    return true;
+}
+
+void BattleHUDLayer::PilePanel::SetOnClose(std::function<void()> callback)
+{
+    on_close_ = std::move(callback);
+}
+
+void BattleHUDLayer::PilePanel::Open(PileType type, const std::vector<CardId>& cards)
+{
+    if (open_) return;
+    cards_ = cards;
+    type_ = type;
+    const bool draw = type_ == PileType::Draw;
+    title_->setString(draw ? "抽牌堆" : "弃牌堆");
+    hint_->setString(draw ? "按卡牌编号排列，非抽取顺序" : "最近弃置的卡牌排在最前");
+    count_->setString("共 " + std::to_string(cards_.size()) + " 张");
+    empty_->setString(draw ? "抽牌堆为空" : "弃牌堆为空");
+    empty_->setVisible(cards_.empty());
+    RebuildGrid();
+    open_ = true;
+    setVisible(true);
+}
+
+void BattleHUDLayer::PilePanel::RebuildGrid()
+{
+    grid_->removeAllChildren();
+    centers_.clear();
+    const int n = static_cast<int>(cards_.size());
+    const int rows = (n + columns - 1) / columns;
+    max_scroll_ = std::max(0.f, rows * rowStep - viewport.size.height);
+    scroll_ = 0;
+    ScrollBy(0);
+    for (int i = 0; i < n; ++i)
+    {
+        int row = i / columns;
+        int inRow = std::min(columns, n - row * columns);
+        Vec2 center(viewport.size.width * .5f + (i % columns - (inRow - 1) * .5f) * 196,
+            viewport.size.height - rowStep * (row + .5f));
+        centers_.push_back(center);
+        auto* card = CardView::Create(cards_[i], false, nullptr);
+        if (card)
+        {
+            card->setScale(cardHeight / card->getContentSize().height);
+            card->setPosition(center);
+            grid_->addChild(card);
+        }
+        else
+        {
+            auto* fallback = ui_helper::CreateLabel("卡牌 #" + std::to_string(cards_[i]), 18, pileGold);
+            fallback->setPosition(center);
+            grid_->addChild(fallback);
+        }
+    }
+}
+
+int BattleHUDLayer::PilePanel::Hit(const Vec2& point) const
+{
+    if (!viewport.containsPoint(point)) return -1;
+    auto p = point - viewport.origin - grid_->getPosition();
+    for (size_t i = 0; i < centers_.size(); ++i)
+    {
+        auto delta = p - centers_[i];
+        if (std::abs(delta.x) <= 79 && std::abs(delta.y) <= cardHeight * .5f)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+void BattleHUDLayer::PilePanel::ScrollBy(float distance)
+{
+    HidePreview();
+    scroll_ = std::clamp(scroll_ + distance, 0.f, max_scroll_);
+    grid_->setPositionY(scroll_);
+    bar_->clear();
+    if (max_scroll_ <= 0) return;
+    float h = viewport.size.height;
+    float thumb = std::max(26.f, h * h / (h + max_scroll_));
+    float top = viewport.getMaxY() - (h - thumb) * scroll_ / max_scroll_;
+    bar_->drawSolidRect(Vec2(1151, top - thumb), Vec2(1155, top), Color4F(.86f, .7f, .4f, 1));
+}
+
+void BattleHUDLayer::PilePanel::ShowPreview(CardId id)
+{
+    if (preview_id_ == id) return;
+    HidePreview();
+    auto* card = CardView::Create(id, false, nullptr);
+    if (!card) return;
+    preview_id_ = id;
+    auto* shade = LayerColor::create(Color4B(0, 0, 0, 140), 1280, 720);
+    preview_->addChild(shade);
+    card->setScale(490.f / card->getContentSize().height);
+    card->setPosition(Vec2(640, 350));
+    preview_->addChild(card, 1);
+}
+
+void BattleHUDLayer::PilePanel::HidePreview()
+{
+    if (!preview_id_) return;
+    preview_->removeAllChildren();
+    preview_id_ = 0;
+}
+
+void BattleHUDLayer::PilePanel::Close()
+{
+    if (!open_) return;
+    open_ = false;
+    finger_ = -1;
+    setVisible(false);
+    HidePreview();
+    grid_->removeAllChildren();
+    cards_.clear();
+    centers_.clear();
+    if (on_close_) on_close_();
+}
+
 
 bool BattleHUDLayer::init()
 {
@@ -17,6 +283,16 @@ bool BattleHUDLayer::init()
     setContentSize(Size(1280, 720));
 
     CreateBackground();
+
+    pile_panel_ = PilePanel::create();
+    if (pile_panel_)
+    {
+        addChild(pile_panel_, 500);
+        pile_panel_->SetOnClose([this]() {
+            setLocalZOrder(previous_z_);
+            UpdateEndTurnButton();
+            });
+    }
 
     CreatePileIcons();
 
@@ -775,8 +1051,52 @@ void BattleHUDLayer::UpdateEnergy(int energy)
 // 创建抽牌堆和弃牌堆图标
 // =========================================
 
+void BattleHUDLayer::SetPileCallback(std::function<void(PileType)> callback)
+{
+    on_open_pile_ = std::move(callback);
+}
+
+bool BattleHUDLayer::IsPileOpen() const
+{
+    return pile_panel_ && pile_panel_->IsOpen();
+}
+
+void BattleHUDLayer::OpenPile(PileType type, const std::vector<CardId>& cards)
+{
+    if (!pile_panel_ || IsPileOpen() || animation_busy_ || !my_turn_) return;
+    previous_z_ = getLocalZOrder();
+    setLocalZOrder(500);
+    pile_panel_->Open(type, cards);
+    UpdateEndTurnButton();
+}
+
+void BattleHUDLayer::ClosePile()
+{
+    if (pile_panel_) pile_panel_->Close();
+}
+
 void BattleHUDLayer::CreatePileIcons()
 {
+    // 包含图标下方的文字；仅在同一区域按下并松开时打开。
+    auto bindPile = [this](const Vec2& center, PileType type) {
+        const Rect box(center.x - 50, center.y - 57, 100, 102);
+        auto* tap = EventListenerTouchOneByOne::create();
+        tap->setSwallowTouches(true);
+        tap->onTouchBegan = [this, box](Touch* t, Event*) {
+            return my_turn_ && !IsPileOpen() && !animation_busy_ &&
+                box.containsPoint(convertToNodeSpace(t->getLocation()));
+            };
+        tap->onTouchEnded = [this, box, type](Touch* t, Event*) {
+            if (my_turn_ && !IsPileOpen() && !animation_busy_ && on_open_pile_ &&
+                box.containsPoint(convertToNodeSpace(t->getLocation())) &&
+                t->getLocation().distance(t->getStartLocation()) < 12.0f)
+                on_open_pile_(type);
+            };
+        getEventDispatcher()->addEventListenerWithSceneGraphPriority(tap, this);
+        };
+    bindPile(Vec2(73, 66), PileType::Draw);
+    bindPile(Vec2(1185, 165), PileType::Discard);
+
     auto createPile =
         [this](
             const Vec2& position,
@@ -907,7 +1227,7 @@ void BattleHUDLayer::UpdateEndTurnButton()
         return;
     }
 
-    const bool enabled =
+    const bool enabled = !IsPileOpen() &&
         my_turn_ && !animation_busy_;
 
     end_turn_button_->setEnabled(enabled);

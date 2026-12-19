@@ -5,8 +5,11 @@
 #include "Common/BattleSnapshot.h"
 #include "Common/GameTypes.h"
 
+#include <vector>
 #include <array>
 #include <functional>
+
+enum class PileType;
 
 class BattleHUDLayer : public cocos2d::Layer
 {
@@ -28,6 +31,10 @@ public:
 
     // 设置战斗动画播放状态
     void SetAnimationBusy(bool busy);
+    void SetPileCallback(std::function<void(PileType)> callback);
+    void OpenPile(PileType type, const std::vector<CardId>& cards);
+    bool IsPileOpen() const;
+    void ClosePile();
 
 private:
     // 创建顶部背景
@@ -77,6 +84,10 @@ private:
     // 按钮状态
     bool my_turn_ = false;
     bool animation_busy_ = false;
+    class PilePanel;
+    PilePanel* pile_panel_ = nullptr;
+    int previous_z_ = 0;
+    std::function<void(PileType)> on_open_pile_;
 
     // 回调函数
     std::function<void()> on_end_turn_;

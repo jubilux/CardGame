@@ -477,6 +477,24 @@ void BattleScene::CreateHUD()
     log_panel_->setPosition(965, 223);
 
     addChild(log_panel_, 15);
+
+    // 只查询已完成结算的单机玩家牌堆，查询不会从战斗层取走任何牌。
+    hud_layer_->SetPileCallback([this](PileType type) {
+        if (setup_.mode != GameMode::SinglePlayer || !IsMyTurn() ||
+            dragging_ || played_card_id_ || resolving_turn_ ||
+            has_pending_snapshot_ || IsPlayingBattleEvents() ||
+            hud_layer_->IsPileOpen()) return;
+
+        const auto* player = GetLocalPlayer();
+        const auto cards = battle_.GetPileCards(local_player_id_, type);
+        if (!player || !cards) return;
+        const int count = type == PileType::Draw
+            ? player->draw_count : player->discard_count;
+        if (static_cast<int>(cards->size()) != count) return;
+
+        CancelDrag();
+        hud_layer_->OpenPile(type, *cards);
+        });
 }
 
 void BattleScene::RefreshFromSnapshot()
@@ -937,7 +955,7 @@ void BattleScene::ApplyVisualEvent(
         }
 
         // 实体死亡
-        
+
         {
             if (target)
             {
@@ -1887,6 +1905,7 @@ BattleScene::GetSelectedCard() const
 
 void BattleScene::OnEndTurn()
 {
+    if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     if (IsPlayingBattleEvents())
     {
         return;
@@ -1912,6 +1931,7 @@ void BattleScene::OnEndTurn()
 
 void BattleScene::OnReturnToMenu()
 {
+    if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     CancelDrag();
 
     if (menu_)
@@ -1925,6 +1945,7 @@ void BattleScene::OnReturnToMenu()
 }
 void BattleScene::OnRestart()
 {
+    if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     if (played_card_id_ ||
         IsPlayingBattleEvents())
     {
@@ -2115,6 +2136,7 @@ void BattleScene::BindDrag()
 
 bool BattleScene::BeginDrag(CardInstanceId id)
 {
+    if (hud_layer_ && hud_layer_->IsPileOpen()) return false;
     if (dragging_ ||
         played_card_id_ ||
         IsPlayingBattleEvents() ||
@@ -3022,6 +3044,7 @@ void BattleScene::CancelDrag()
 
 void BattleScene::onExit()
 {
+    if (hud_layer_) hud_layer_->ClosePile();
     CancelDrag();
 
     ClearBattleEvents();
