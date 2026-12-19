@@ -273,6 +273,78 @@ void BattleHUDLayer::PilePanel::Close()
 }
 
 
+
+namespace
+{
+    // 粒子集中在一张画布绘制。用独立时间相位，不消耗战斗随机数。
+    void AddPileMotes(Node* hud, Label* count, bool drawPile)
+    {
+        auto* fx = DrawNode::create();
+        fx->setPosition(count->getPosition());
+        hud->addChild(fx, 3);
+        const Color4F tint = drawPile ? Color4F(0.21f, 0.78f, 1.f, 1.f)
+            : Color4F(1.f, 0.53f, 0.16f, 1.f);
+        const Color4F core = drawPile ? Color4F(.83f, .98f, 1.f, 1.f)
+            : Color4F(1.f, .91f, .57f, 1.f);
+        fx->schedule([fx, count, drawPile, tint, core,
+            t = 0.f, burst = 0.f, last = std::string()](float dt) mutable {
+                t += dt;
+                const auto& now = count->getString();
+                if (last != now)
+                {
+                    if (!last.empty()) burst = 1.f;
+                    last = now;
+                }
+                burst = std::max(0.f, burst - dt * 2.4f);
+                const bool empty = now == "0" || now.empty();
+                fx->clear();
+                // 边缘光点只在卡背两侧和上沿活动，避开中央数字及下方文字。
+                const int n = empty ? 5 : 16;
+                for (int i = 0; i < n; ++i)
+                {
+                    const float seed = i * 2.39996f;
+                    const float rate = (drawPile ? .38f : .47f) + (i % 5) * .045f;
+                    const float phase = std::fmod(t * rate + i * .618034f, 1.f);
+                    const float fade = std::sin(phase * 3.14159265f);
+                    const float side = i % 2 ? -1.f : 1.f;
+                    const float wobble = std::sin(t * 2.5f + seed);
+                    float x = side * (31.f + 5.f * wobble + (i % 4) * 2.f);
+                    float y = -30.f + phase * 82.f;
+                    if (i % 4 == 0)
+                    {
+                        x = 26.f * std::sin(seed + phase * 1.9f);
+                        y = 30.f + 21.f * phase;
+                    }
+                    const Vec2 p(x, y);
+                    const float alpha = fade * (empty ? .31f : .88f);
+                    const float r = .72f + (i % 3) * .27f + .18f * wobble;
+                    fx->drawSolidCircle(p, r * 2.8f, 0, 10,
+                        Color4F(tint.r, tint.g, tint.b, .22f * alpha));
+                    fx->drawSolidCircle(p, r, 0, 8,
+                        Color4F(core.r, core.g, core.b, alpha));
+                    if (!empty && i % 3 == 1)
+                    {
+                        const float length = 4.5f * fade;
+                        const Color4F glint(core.r, core.g, core.b, .75f * alpha);
+                        fx->drawSegment(p - Vec2(0, length), p + Vec2(0, length), .37f, glint);
+                        fx->drawSegment(p - Vec2(length * .65f, 0), p + Vec2(length * .65f, 0), .34f, glint);
+                    }
+                }
+                // 张数变化时从卡背边缘向外散出一小圈星屑。
+                if (burst <= 0.f) return;
+                for (int i = 0; i < 12; ++i)
+                {
+                    const float a = (i + .5f) * .52359878f;
+                    const Vec2 dir(std::cos(a), std::sin(a));
+                    const float d = 31.f + (1.f - burst) * 18.f;
+                    const Vec2 p(dir.x * d, dir.y * d * .88f + 6.f);
+                    fx->drawSegment(p, p + dir * (4.f * burst), .85f,
+                        Color4F(tint.r, tint.g, tint.b, burst * .9f));
+                }
+            }, 1.f / 30.f, "pile.motes");
+    }
+} // namespace
+
 bool BattleHUDLayer::init()
 {
     if (!Layer::init())
@@ -299,6 +371,9 @@ bool BattleHUDLayer::init()
     CreateEnergyOrb();
 
     CreateLabels();
+
+    AddPileMotes(this, draw_label_, true);
+    AddPileMotes(this, discard_label_, false);
 
     CreateButtons();
 
@@ -802,37 +877,12 @@ void BattleHUDLayer::CreateEnergyOrb()
     // 外层蓝色光晕
     // =====================================
 
-    auto glow = DrawNode::create();
-
-    glow->drawSolidCircle(
-        Vec2::ZERO,
-        53,
-        0,
-        64,
+    energy_halo_ = DrawNode::create();
+    energy_halo_->drawSolidCircle(Vec2::ZERO, 53, 0, 64,
         Color4F(0.12f, 0.55f, 1.0f, 0.08f));
-
-    glow->drawSolidCircle(
-        Vec2::ZERO,
-        47,
-        0,
-        64,
+    energy_halo_->drawSolidCircle(Vec2::ZERO, 47, 0, 64,
         Color4F(0.15f, 0.65f, 1.0f, 0.15f));
-
-    energy_root_->addChild(glow, 0);
-
-    // 光晕呼吸
-    auto breathe = Sequence::create(
-
-        EaseSineInOut::create(
-            ScaleTo::create(1.3f, 1.12f)),
-
-        EaseSineInOut::create(
-            ScaleTo::create(1.3f, 1.0f)),
-
-        nullptr);
-
-    glow->runAction(
-        RepeatForever::create(breathe));
+    energy_root_->addChild(energy_halo_, 0);
 
     // =====================================
     // 金色金属外框
@@ -914,6 +964,7 @@ void BattleHUDLayer::CreateEnergyOrb()
     energy_orb_ = DrawNode::create();
 
     energy_root_->addChild(energy_orb_, 2);
+    CreateEnergyFlow();
 
     // =====================================
     // 能量数字
@@ -936,6 +987,129 @@ void BattleHUDLayer::CreateEnergyOrb()
     UpdateEnergy(0);
 }
 
+// 仅初始化一次弧带和星点。后续只旋转节点，不逐帧分配或重绘。
+void BattleHUDLayer::CreateEnergyFlow()
+{
+    constexpr float tau = 6.28318530718f;
+    energy_outer_ = DrawNode::create();
+    energy_inner_ = DrawNode::create();
+    energy_sparks_ = DrawNode::create();
+    energy_wave_ = DrawNode::create();
+    energy_root_->addChild(energy_outer_, 3);
+    energy_root_->addChild(energy_inner_, 3);
+    energy_root_->addChild(energy_sparks_, 3);
+    energy_root_->addChild(energy_wave_, 3);
+
+    // 每条光弧由窄亮芯与宽柔光叠成，尾部逐渐变细、变透明。
+    auto arc = [](DrawNode* layer, float radius, float head,
+        float sweep, float width, const Color4F& color)
+        {
+            constexpr int steps = 42;
+            const auto point = [](float a, float r) {
+                return Vec2(std::cos(a) * r, std::sin(a) * r);
+                };
+            for (int band = 0; band < 2; ++band)
+            {
+                const float w = width * (band == 0 ? 2.5f : 1.0f);
+                const float alpha = color.a * (band == 0 ? 0.22f : 1.0f);
+                for (int i = 0; i < steps; ++i)
+                {
+                    const float t = static_cast<float>(i) / steps;
+                    const float u = static_cast<float>(i + 1) / steps;
+                    const float a = head + sweep * (1.0f - t);
+                    const float b = head + sweep * (1.0f - u);
+                    const Vec2 p = point(a, radius - w * t);
+                    const Vec2 q = point(a, radius + w * t);
+                    const Vec2 r = point(b, radius + w * u);
+                    const Vec2 v = point(b, radius - w * u);
+                    const Color4F tint(color.r, color.g, color.b, alpha * u * u);
+                    layer->drawTriangle(p, q, r, tint);
+                    layer->drawTriangle(p, r, v, tint);
+                }
+            }
+            const Vec2 tip = point(head, radius);
+            layer->drawSolidCircle(tip, 2.8f * width, 0, 18,
+                Color4F(0.36f, 0.9f, 1.0f, 0.28f * color.a));
+            layer->drawSolidCircle(tip, 1.3f * width, 0, 14,
+                Color4F(0.91f, 1.0f, 1.0f, color.a));
+        };
+
+    arc(energy_outer_, 32.0f, 0.45f, 2.55f, 1.18f,
+        Color4F(0.36f, 0.99f, 1.0f, 0.98f));
+    arc(energy_outer_, 32.0f, 3.59f, 1.78f, 0.95f,
+        Color4F(0.34f, 0.85f, 1.0f, 0.85f));
+    arc(energy_inner_, 24.5f, 2.15f, -2.2f, 0.78f,
+        Color4F(0.87f, 0.99f, 1.0f, 0.86f));
+
+    // 固定分布，不消耗战斗随机序列，避开中心的能量数字。
+    for (int i = 0; i < 12; ++i)
+    {
+        const float a = tau * i / 12.0f + 0.13f * std::sin(i * 2.8f);
+        const float r = 20.0f + static_cast<float>((i * 7) % 11);
+        const Vec2 p(std::cos(a) * r, std::sin(a) * r);
+        const float size = 0.55f + (i % 3) * 0.25f;
+        energy_sparks_->drawSolidCircle(p, size * 2.2f, 0, 12,
+            Color4F(0.37f, 0.85f, 1.0f, 0.18f));
+        energy_sparks_->drawSolidCircle(p, size, 0, 10,
+            Color4F(0.92f, 1.0f, 1.0f, 0.92f));
+    }
+    energy_wave_->setOpacity(0);
+}
+
+void BattleHUDLayer::UpdateEnergyFlow(int energy)
+{
+    const bool active = energy > 0;
+    const int brightness = energy == 1 ? 158 : 255;
+    for (auto* layer : { energy_halo_, energy_outer_, energy_inner_, energy_sparks_ })
+    {
+        layer->setVisible(active);
+        layer->setOpacity(brightness);
+        if (!active)
+        {
+            layer->stopAllActions();
+            layer->setScale(1.0f);
+        }
+    }
+
+    // 正能量之间切换时保持角度和相位，不重复叠加永久动作。
+    if (active && last_energy_ <= 0)
+    {
+        auto rotate = [](Node* layer, float seconds, float angle) {
+            layer->runAction(RepeatForever::create(
+                RotateBy::create(seconds, angle)));
+            };
+        rotate(energy_outer_, 3.2f, 360.0f);
+        rotate(energy_inner_, 5.0f, -360.0f);
+        rotate(energy_sparks_, 8.0f, 360.0f);
+        auto breathe = [](Node* layer, float seconds, float scale) {
+            layer->runAction(RepeatForever::create(Sequence::create(
+                EaseSineInOut::create(ScaleTo::create(seconds, scale)),
+                EaseSineInOut::create(ScaleTo::create(seconds, 1.0f)),
+                nullptr)));
+            };
+        breathe(energy_halo_, 1.3f, 1.11f);
+        breathe(energy_sparks_, 1.65f, 0.91f);
+    }
+
+    // 能量增加时向外扩散，消耗时向内收束。快速连出牌时中止旧光圈。
+    energy_wave_->stopAllActions();
+    energy_wave_->clear();
+    energy_wave_->setOpacity(0);
+    if (last_energy_ < 0) return;
+
+    const bool gain = energy > last_energy_;
+    const float duration = gain ? 0.42f : 0.20f;
+    energy_wave_->drawCircle(Vec2::ZERO, 36, 0, 72, false,
+        Color4F(0.50f, 0.94f, 1.0f, 0.95f));
+    energy_wave_->drawCircle(Vec2::ZERO, 37.4f, 0, 72, false,
+        Color4F(0.23f, 0.76f, 1.0f, 0.45f));
+    energy_wave_->setScale(gain ? 0.84f : 1.10f);
+    energy_wave_->setOpacity(gain ? 240 : 180);
+    energy_wave_->runAction(Spawn::create(
+        EaseSineOut::create(ScaleTo::create(duration, gain ? 1.58f : 0.66f)),
+        FadeOut::create(duration), nullptr));
+}
+
 // =========================================
 // 更新能量球
 // =========================================
@@ -952,6 +1126,7 @@ void BattleHUDLayer::UpdateEnergy(int energy)
         return;
     }
 
+    UpdateEnergyFlow(energy);
     const bool hasEnergy = energy > 0;
 
     energy_orb_->clear();
@@ -1022,8 +1197,8 @@ void BattleHUDLayer::UpdateEnergy(int energy)
 
         const float targetScale =
             energy > last_energy_
-            ? 1.20f
-            : 0.86f;
+            ? 1.11f
+            : 0.91f;
 
         auto pulse = Sequence::create(
 

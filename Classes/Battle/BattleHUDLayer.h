@@ -48,6 +48,8 @@ private:
 
     // 创建能量球
     void CreateEnergyOrb();
+    void CreateEnergyFlow();
+    void UpdateEnergyFlow(int energy);
 
     // 创建抽牌堆和弃牌堆
     void CreatePileIcons();
@@ -74,6 +76,11 @@ private:
     cocos2d::DrawNode* energy_orb_ = nullptr;
     cocos2d::Label* energy_label_ = nullptr;
 
+    cocos2d::DrawNode* energy_halo_ = nullptr;
+    cocos2d::DrawNode* energy_outer_ = nullptr;
+    cocos2d::DrawNode* energy_inner_ = nullptr;
+    cocos2d::DrawNode* energy_sparks_ = nullptr;
+    cocos2d::DrawNode* energy_wave_ = nullptr;
     int last_energy_ = -1;
 
     // 操作按钮
