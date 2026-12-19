@@ -8,10 +8,12 @@
 
 using namespace cocos2d;
 namespace {
-constexpr float kHeight = 200;
-constexpr float kWidth = kHeight * 5 / 7;
+constexpr float kPreviewBottom = 18;
+constexpr float kMaxAngle = 12;
 constexpr float kThreshold = 10;
 constexpr int kSlide = 721;
+constexpr int kDraw = 722;
+constexpr float kFlight = .22f, kStagger = .07f, kHold = .35f, kReturn = .24f;
 
 bool Aimed(TargetType target) {
     return target == TargetType::SingleEnemy || target == TargetType::AllyOrSelf;
@@ -26,7 +28,7 @@ bool HandLayer::init() {
     if (!Layer::init()) return false;
     auto* mouse = EventListenerMouse::create();
     mouse->onMouseMove = [this](EventMouse* e) {
-        if (pressed_ || pending_) return;
+        if (drawing_ || pressed_ || pending_) return;
         auto id = Pick({e->getCursorX(), e->getCursorY()});
         if (hover_ != id) { hover_ = id; Layout(); }
     };
@@ -34,7 +36,7 @@ bool HandLayer::init() {
     auto* listener = EventListenerTouchOneByOne::create();
     listener->setSwallowTouches(true);
     listener->onTouchBegan = [this](Touch* t, Event*) {
-        if (pressed_ || pending_) return false;
+        if (drawing_ || pressed_ || pending_) return false;
         const auto id = Pick(t->getLocation());
         if (!id) return false;
         touch_id_ = t->getID();
@@ -58,6 +60,10 @@ HandLayer::Slot* HandLayer::Find(CardInstanceId id) {
 
 void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
                         bool turn, std::function<void(CardInstanceId)>) {
+    if (drawing_) {
+        stopActionByTag(kDraw);
+        FinishDraw();
+    }
     if (pressed_) CancelDrag();
     energy_ = player.energy;
     turn_ = turn;
@@ -66,6 +72,8 @@ void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
         auto* old = Find(c.instance_id);
         if (old && old->card.card_id == c.card_id) {
             next.push_back(*old);
+            next.back().previous_position = old->view->getPosition();
+            next.back().previous_rotation = old->view->getRotation();
             old->view = nullptr;
             continue;
         }
@@ -75,7 +83,7 @@ void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
         if (info == specs.end()) continue;
         auto* view = CardView::Create(c, turn && energy_ >= info->cost, false, nullptr);
         if (!view) continue;
-        view->setScale(kHeight / 700);
+        view->setScale(CardView::kHandHeight / 700);
         view->setName("hand." + std::to_string(c.instance_id));
         addChild(view);
         next.push_back({c, view, info->target, info->cost});
@@ -90,34 +98,52 @@ void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
 CardInstanceId HandLayer::Pick(const Vec2& world) {
     if (!Visible(this)) return 0;
     auto point = convertToNodeSpace(world);
-    const auto size = getContentSize();
+    if (point.y < 0) return 0;
     // 放大牌置顶，优先命中实际可见区域。下缘空出的窄带仍属于原槽位。
     auto* s = Find(hover_);
     if (s && s->view->expanded_) {
         auto local = s->view->visual_root_->convertToNodeSpace(world);
         if (Rect(0, 0, 500, 700).containsPoint(local)) return s->card.instance_id;
     }
-    if (std::abs(point.y - size.height / 2) <= kHeight / 2) {
-        for (auto it = slots_.rbegin(); it != slots_.rend(); ++it)
-            if (it->view->Hit(world)) return it->card.instance_id;
-    }
+    // 动画期间和预览底部的空隙保留原槽位，防止刚抬起就失去悬停。
+    if (s && s->home.containsPoint(point)) return hover_;
+    for (auto it = slots_.rbegin(); it != slots_.rend(); ++it)
+        if (it->view->Hit(world)) return it->card.instance_id;
     return 0;
 }
 
 void HandLayer::Layout(bool instant) {
-    if (slots_.empty()) return;
+    if (drawing_ || slots_.empty()) return;
     const auto size = getContentSize();
     const int count = static_cast<int>(slots_.size());
-    const float step = count == 1 ? 0.f : std::clamp((size.width-kWidth)/(count-1), 0.f, kWidth+14);
+    constexpr float height = CardView::kHandHeight;
+    constexpr float width = height * 5 / 7;
+    constexpr float previewHalf = CardView::kPreviewHeight * 5 / 14;
+    constexpr float previewY = kPreviewBottom + CardView::kPreviewHeight / 2 - CardView::kPreviewLift;
+    // 两端保留四分之一张牌的中心边距，常规五张牌只轻微重叠。
+    const float span = std::max(0.f, size.width - width / 2);
+    const float step = count == 1 ? 0.f : std::min(span / (count-1), height * .64f);
     const auto focus = pressed_ ? pressed_ : hover_;
     auto* active = Find(focus);
     const int index = active ? static_cast<int>(active - slots_.data()) : -1;
     const bool spread = active && (!dragging_ || Aimed(active->target));
     const float first = (size.width - step*(count-1)) / 2;
-    const float margin = std::min(size.width / 2, kWidth * .75f);
-    const float center = std::clamp(first + index*step, margin, size.width-margin);
-    // 右邻宝石位于左上角，须让出整块放大区域。逐级消化位移，避免挤掉末张。
-    const float gap = std::min(42.f, step * .7f);
+    // 左右各自均摊让位距离，避免把全部遮挡集中在紧邻预览的两张牌上。
+    const float edge = width / 4;
+    const float clearance = previewHalf + width / 2 + 8;
+    const float available = std::max(0.f, span - 2*clearance);
+    const float minGap = std::min(42.f, available / std::max(1, count-3));
+    auto margin = [&](int sideCount) {
+        const float room = sideCount > 0 ? edge + clearance + (sideCount-1)*minGap : previewHalf;
+        return std::min(size.width / 2, room);
+    };
+    const int rightCount = count-1-index;
+    const float center = std::clamp(first + index*step, margin(index), size.width-margin(rightCount));
+    auto sideStep = [&](float room, int n) {
+        return std::clamp((room-edge-clearance)/std::max(1,n-1), 0.f, step);
+    };
+    const float leftStep = sideStep(center, index);
+    const float rightStep = sideStep(size.width-center, rightCount);
     for (int i = 0; i < count; ++i) {
         auto& s = slots_[i];
         const auto id = s.card.instance_id;
@@ -133,22 +159,39 @@ void HandLayer::Layout(bool instant) {
         v->ApplyVisualState(state, expand, turn_ && energy_ >= s.cost, turn_ && energy_ < s.cost);
         v->setLocalZOrder(id == focus ? count+1 : i);
         float x = first + i*step;
-        if (spread && size.width >= kWidth) {
+        const float u = count == 1 ? 0.f : 2.f*i/(count-1) - 1;
+        const float angle = u * std::min(kMaxAngle, 3.f*(count-1));
+        const float top = height * (.55f - .115f*u*u);
+        const float y = top - height * .5f * std::cos(CC_DEGREES_TO_RADIANS(angle));
+        const float hitWidth = count == 1 ? width : std::min(width, step);
+        s.home = Rect(x-hitWidth/2, 0, hitWidth, top);
+        if (spread && size.width >= width) {
             if (i == index) x = center;
             else if (i > index) {
-                const float space = center + 1.25f*kWidth + 3 + (i-index-1)*gap;
-                x = std::min(std::max(x, space), size.width - kWidth/2 - (count-1-i)*gap);
+                x = std::min(center + clearance + (i-index-1)*rightStep, size.width-edge);
             } else {
-                constexpr float offset[] = {0, 24, 10, 3};
-                if (index-i <= 3) x = std::max(kWidth/2 + i*gap, x-offset[index-i]);
+                x = std::max(center - clearance - (index-i-1)*leftStep, edge);
             }
         }
         v->stopActionByTag(kSlide);
-        if (drag && !Aimed(s.target)) continue;
-        Vec2 position(x, size.height / 2);
-        if (instant || v->getPosition().distance(position) < .5f) v->setPosition(position);
-        else {
-            auto* slide = EaseSineOut::create(MoveTo::create(.14f, position));
+        if (drag && !Aimed(s.target)) {
+            v->setRotation(0);
+            continue;
+        }
+        const Vec2 position(x, expand ? previewY : y);
+        const float rotation = expand ? 0 : angle;
+        // 指向牌起拖后场景立即读取一次箭头锚点。
+        if (instant || drag || (v->getPosition().distance(position) < .5f &&
+                                std::abs(v->getRotation()-rotation) < .1f)) {
+            v->setPosition(position);
+            v->setRotation(rotation);
+            if (s.previous_position == Vec2::ZERO) {
+                s.previous_position = position;
+                s.previous_rotation = rotation;
+            }
+        } else {
+            auto* slide = EaseSineOut::create(Spawn::create(MoveTo::create(.14f, position),
+                RotateTo::create(.14f, rotation), nullptr));
             slide->setTag(kSlide);
             v->runAction(slide);
         }
@@ -208,6 +251,10 @@ void HandLayer::CancelDrag() {
 }
 
 void HandLayer::onExit() {
+    if (drawing_) {
+        stopActionByTag(kDraw);
+        FinishDraw();
+    }
     CancelDrag();
     Layer::onExit();
 }
@@ -220,6 +267,91 @@ void HandLayer::SetPlayAnimationLayout(const Vec2& showcase, const Vec2& discard
     showcase_ = showcase;
     discard_ = discard;
     has_layout_ = true;
+}
+
+void HandLayer::SetDrawAnimationLayout(const Vec2& draw) {
+    draw_ = draw;
+    has_draw_layout_ = true;
+}
+
+void HandLayer::FinishDraw() {
+    drawing_ = false;
+    for (auto& s : slots_) {
+        s.view->setVisible(true);
+        s.view->setScale(CardView::kHandHeight / 700);
+    }
+    Layout(true);
+}
+
+float HandLayer::PlayDrawAnimation(const std::vector<CardInstanceId>& ids) {
+    if (!has_draw_layout_ || drawing_ || pending_ || ids.empty()) return 0;
+    std::vector<Slot*> batch;
+    for (auto id : ids) {
+        auto* slot = Find(id);
+        if (slot && std::find(batch.begin(), batch.end(), slot) == batch.end())
+            batch.push_back(slot);
+    }
+    if (batch.empty()) return 0;
+    CancelDrag();
+    Layout(true);
+    const int count = static_cast<int>(batch.size());
+    const float width = count <= 2 ? 225.f : count == 3 ? 210.f : count == 4 ? 190.f :
+        std::min(175.f, 1170.f / count - 15.f);
+    const float collect = kFlight + kStagger * (count - 1) + kHold;
+    const float duration = collect + kReturn;
+    const Vec2 origin = convertToNodeSpace(draw_);
+    const Vec2 center = has_layout_ ? convertToNodeSpace(showcase_) :
+        convertToNodeSpace(Director::getInstance()->getVisibleOrigin() +
+                           Director::getInstance()->getVisibleSize() * .5f);
+
+    // 共用一条时间轴，直接移动无点击监听的战斗牌，最后恢复费用状态与扇形层级。
+    struct Motion {
+        CardView* view;
+        Vec2 start, display, home;
+        float rotation, angle;
+        int index;
+    };
+    std::vector<Motion> motions;
+    for (auto& slot : slots_) {
+        auto* view = slot.view;
+        const auto it = std::find(batch.begin(), batch.end(), &slot);
+        int i = it == batch.end() ? -1 : static_cast<int>(it - batch.begin());
+        Vec2 display = center + Vec2((i - (count - 1) * .5f) * (width + 15), 0);
+        motions.push_back({view, slot.previous_position, display, view->getPosition(),
+                           slot.previous_rotation, view->getRotation(), i});
+        if (i >= 0) {
+            view->setLocalZOrder(100 + i);
+            view->ApplyVisualState(CardView::Focus::Idle, false, true, false);
+        }
+    }
+    drawing_ = true;
+    auto animate = [motions, origin, width, collect](float t) {
+        float r = std::clamp((t - collect) / kReturn, 0.f, 1.f);
+        r = r * r * (3 - 2 * r);
+        for (const auto& m : motions) {
+            auto* v = m.view;
+            if (m.index < 0) {
+                v->setPosition(m.start.lerp(m.home, r));
+                v->setRotation(m.rotation + (m.angle - m.rotation) * r);
+                continue;
+            }
+            float p = std::clamp((t - m.index * kStagger) / kFlight, 0.f, 1.f);
+            v->setVisible(p > 0);
+            float f = 1 - (1 - p) * (1 - p);
+            float arc = std::sin(p * 3.14159265f);
+            Vec2 pos = origin.lerp(m.display, f) + Vec2(0, 38 * arc * arc);
+            v->setPosition(pos.lerp(m.home, r));
+            v->setRotation(-13 * (1 - f) + m.angle * r);
+            float scale = (49 + (width - 49) * f) / 500;
+            v->setScale(scale + (CardView::kHandHeight / 700 - scale) * r);
+        }
+    };
+    animate(0);
+    auto* action = Sequence::create(ActionFloat::create(duration, 0, duration, animate),
+        CallFunc::create([this] { FinishDraw(); }), nullptr);
+    action->setTag(kDraw);
+    runAction(action);
+    return duration;
 }
 
 void HandLayer::NotifyPlayResult(CardInstanceId id, bool success) {

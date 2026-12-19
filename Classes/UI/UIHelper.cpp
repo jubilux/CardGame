@@ -1,12 +1,10 @@
 #include "UIHelper.h"
 
-#include "audio/include/AudioEngine.h"
 #include "base/CCRefPtr.h"
 #include "base/ccUTF8.h"
 #include "ui/UIScale9Sprite.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
@@ -28,16 +26,6 @@ constexpr auto kFallbackFont = "Arial";
 constexpr int kOverlay = 10000;
 constexpr auto kConfirmName = "ui.confirm";
 constexpr auto kToastName = "ui.toast";
-constexpr auto kButtonClick = "ui/button/click.ogg";
-constexpr auto kButtonHover = "ui/button/hover.ogg";
-constexpr auto kToastNormalSfx = "ui/toast/normal.ogg";
-constexpr auto kToastErrorSfx = "ui/toast/error.ogg";
-constexpr auto kConfirmOpen = "ui/confirm/open.ogg";
-constexpr auto kConfirmHover = "ui/confirm/hover.ogg";
-constexpr auto kConfirmAccept = "ui/confirm/accept.ogg";
-constexpr auto kConfirmCancel = "ui/confirm/cancel.ogg";
-constexpr float kSfxVolume = 1.0f;
-constexpr auto kHoverSfxInterval = std::chrono::milliseconds(130);
 constexpr auto kToastFont = "fonts/SourceHanSerifSC-Medium.otf";
 constexpr float kToastFontSize = 24;
 constexpr float kToastLineStep = 32;
@@ -95,15 +83,6 @@ constexpr ToastMote kToastReadingMotes[] = {
     {-12, 0.63f, 1.5f, 6, 0.71f, 1, 124},
     {-31, 0.29f, 2.5f, 4, 0.63f, 0, 112},
 };
-
-void PlayHoverSfx(const char* path) {
-    using Clock = std::chrono::steady_clock;
-    static auto last_play = Clock::now() - kHoverSfxInterval;
-    const auto now = Clock::now();
-    if (now - last_play < kHoverSfxInterval) return;
-    last_play = now;
-    PlaySfx(path);
-}
 
 void ApplyDefaultFont(Label& label, float size) {
     if (label.setTTFConfig(TTFConfig(kDefaultFont, size))) return;
@@ -343,121 +322,17 @@ constexpr auto kNormalFrame = "ui/button/normal.png";
 constexpr auto kHoverFrame = "ui/button/hover.png";
 constexpr auto kPressedFrame = "ui/button/pressed.png";
 constexpr auto kDisabledFrame = "ui/button/disabled.png";
-constexpr auto kCrystalAtlas = "ui/button/crystals.png";
-
-// These are pixels in the 2x source files. Cocos expects cap insets in points.
 const Rect kFrameCenter(24, 16, 192, 32);
-constexpr float kCrystalWidth = 42;
-constexpr float kCrystalHeight = 34;
-constexpr float kCrystalInset = 23;
-constexpr float kTitleInset = 42;
-constexpr float kMinWidthForCrystals = 112;
-constexpr float kMinHeightForCrystals = 42;
-constexpr float kPressOffset = 2;
-
-constexpr auto kButtonClickEffect = "ui.button.click-effect";
-constexpr auto kClickShards = "ui/button/click-effect/shards.png";
-constexpr auto kClickGlow = "ui/button/click-effect/glow.png";
-constexpr float kClickEffectLifetime = 0.40f;
-
-struct ClickShard {
-    int tile;
-    float edge_inset;
-    Vec2 travel;
-    float scale;
-    float lifetime;
-    Color3B color;
-};
-
-const ClickShard kClickShardsLayout[] = {
-    {2,  11, {-17,  20}, 1.04f, 0.37f, {148, 239, 203}},
-    {1,  26, { -2,  16}, 0.85f, 0.32f, {223, 244, 234}},
-    {0,  12, {-13, -14}, 0.82f, 0.31f, {123, 213, 184}},
-    {1, -12, { 17,  22}, 1.10f, 0.39f, {205, 249, 230}},
-    {2, -25, {  4,  19}, 0.78f, 0.35f, {134, 224, 199}},
-    {0, -11, { 14, -13}, 0.90f, 0.34f, {200, 233, 222}},
-    {3, -21, { -5,  10}, 0.74f, 0.28f, {184, 156, 104}},
-    {4,  24, {  0, -11}, 1.03f, 0.30f, {182, 230, 221}},
-};
-
-Texture2D* LoadClickTexture(const char* path, bool pixel_art) {
-    auto* cache = Director::getInstance()->getTextureCache();
-    if (auto* texture = cache->getTextureForKey(path)) return texture;
-    auto* texture = cache->addImage(path);
-    if (!texture) return nullptr;
-    if (pixel_art) {
-        texture->setAliasTexParameters();
-    } else {
-        texture->setAntiAliasTexParameters();
-    }
-    return texture;
-}
-
-void SpawnButtonClickEffect(ui::Button* button) {
-    const auto size = button->getContentSize();
-    if (!button->isRunning() || size.width <= 0 || size.height <= 0) return;
-    auto* atlas = LoadClickTexture(kClickShards, true);
-    if (!atlas) return;
-    auto* burst = Node::create();
-    if (!burst) return;
-    auto* glow_texture = LoadClickTexture(kClickGlow, false);
-
-    // Keep the effect in the button's transform and scene order, including ancestor clipping.
-    constexpr float tile_size = 10;
-    const float width_scale = std::min(1.0f, size.width / 100);
-    for (const auto& shard : kClickShardsLayout) {
-        auto* sprite = Sprite::createWithTexture(atlas, CC_RECT_PIXELS_TO_POINTS(
-            Rect(shard.tile * tile_size, 0, tile_size, tile_size)));
-        if (!sprite) continue;
-        const bool crystal = shard.tile < 3;
-        if (crystal && glow_texture) {
-            if (auto* glow = Sprite::createWithTexture(glow_texture)) {
-                glow->setPosition(sprite->getContentSize() * 0.5f);
-                glow->setColor(Color3B(99, 208, 172));
-                glow->setOpacity(82);
-                sprite->setCascadeOpacityEnabled(true);
-                sprite->addChild(glow, -1);
-            }
-        }
-
-        const float x = shard.edge_inset * width_scale;
-        const float y_inset = std::min(2.0f, size.height * 0.1f);
-        sprite->setPosition(x > 0 ? x : size.width + x,
-                            shard.travel.y > 0 ? size.height - y_inset : y_inset);
-        sprite->setColor(shard.color);
-        sprite->setOpacity(RandomHelper::random_int(crystal ? 205 : 154, crystal ? 245 : 199));
-        sprite->setScale(shard.scale * CC_CONTENT_SCALE_FACTOR() * RandomHelper::random_real(0.90f, 1.06f));
-        sprite->setRotation(RandomHelper::random_real(-8.0f, 8.0f));
-        burst->addChild(sprite);
-
-        const Vec2 travel((shard.travel.x + RandomHelper::random_real(-3.0f, 3.0f)) * width_scale,
-                          shard.travel.y + RandomHelper::random_real(-2.0f, 3.0f));
-        constexpr float hold = 0.06f;
-        sprite->runAction(Spawn::create(
-            EaseSineOut::create(MoveBy::create(shard.lifetime, travel)),
-            RotateBy::create(shard.lifetime, RandomHelper::random_real(-12.0f, 12.0f)),
-            Sequence::create(DelayTime::create(hold), FadeOut::create(shard.lifetime - hold), nullptr),
-            nullptr));
-    }
-
-    if (burst->getChildrenCount() == 0) return;
-    // Repeated releases replace the previous burst independently of callback delivery.
-    if (auto* previous = button->getChildByName(kButtonClickEffect)) button->removeChild(previous);
-    burst->setCameraMask(button->getCameraMask());
-    button->addChild(burst, 1, kButtonClickEffect);
-    burst->runAction(Sequence::create(DelayTime::create(kClickEffectLifetime), RemoveSelf::create(), nullptr));
-}
-
 enum class ButtonFace { Normal, Hover, Pressed, Disabled };
 const Color3B kTitleColors[] = {
-    {240, 234, 216}, {255, 244, 223}, {227, 224, 206}, {165, 175, 173},
+    {237, 197, 138}, {255, 225, 168}, {222, 183, 125}, {153, 149, 140},
 };
 
-class RelicButton final : public ui::Button {
+class BrassButton final : public ui::Button {
 public:
-    static RelicButton* Create(const std::string& title, const Size& size,
+    static BrassButton* Create(const std::string& title, const Size& size,
                                std::function<void()> on_click) {
-        auto* button = new (std::nothrow) RelicButton;
+        auto* button = new (std::nothrow) BrassButton;
         if (!button || !button->init()) {
             delete button;
             return nullptr;
@@ -468,8 +343,10 @@ public:
         button->setContentSize(size);
         button->createTitleRendererIfNull();
         auto* label = button->getTitleRenderer();
-        const float font_size = std::max(1.0f, std::min(22.0f, size.height * 0.43f));
+        const float font_size = std::max(1.0f, std::min(size.width >= 200 ? 25.0f : 23.0f,
+            std::round(size.height * (size.height <= 48 ? 0.45f : 0.43f))));
         ApplyDefaultFont(*label, font_size);
+        label->setAdditionalKerning(font_size * 0.06f);
         label->setAlignment(TextHAlignment::CENTER, TextVAlignment::CENTER);
         label->setOverflow(Label::Overflow::SHRINK);
         label->enableWrap(false);
@@ -478,10 +355,8 @@ public:
         button->ApplyFace(ButtonFace::Normal);
         button->addClickEventListener([callback = std::move(on_click)](Ref* sender) {
             // A widget can change state after it has claimed a touch.
-            auto* button = static_cast<RelicButton*>(sender);
+            auto* button = static_cast<BrassButton*>(sender);
             if (!button->CanInteract()) return;
-            PlaySfx(kButtonClick);
-            SpawnButtonClickEffect(button);
             if (callback) callback();
             if (button->IsBehindDialog()) button->SetHovered(false);
         });
@@ -504,15 +379,14 @@ public:
 protected:
     bool init() override {
         if (!ui::Button::init()) return false;
-        // The textures and the two-point inset provide the depth change on press.
         setPressedActionEnabled(false);
         setZoomScale(0);
 
         auto* cache = Director::getInstance()->getTextureCache();
-        for (const auto* path : {kNormalFrame, kHoverFrame, kPressedFrame, kDisabledFrame, kCrystalAtlas}) {
+        for (const auto* path : {kNormalFrame, kHoverFrame, kPressedFrame, kDisabledFrame}) {
             auto* texture = cache->addImage(path);
             if (!texture) {
-                CCLOGERROR("RelicButton: failed to load %s", path);
+                CCLOGERROR("BrassButton: failed to load %s", path);
                 return true;  // Retain a usable native text button if resources are missing.
             }
             texture->setAliasTexParameters();
@@ -527,20 +401,14 @@ protected:
         addProtectedChild(hover_frame_, -2);
         hover_frame_->setVisible(false);
 
-        auto* atlas = cache->getTextureForKey(kCrystalAtlas);
-        for (auto*& crystal : crystals_) {
-            crystal = Sprite::createWithTexture(atlas, CrystalRect(ButtonFace::Normal));
-            addProtectedChild(crystal, -2);
-        }
-
         auto* mouse = EventListenerMouse::create();
-        const auto update_hover = [this](EventMouse* event, bool moved) {
+        const auto update_hover = [this](EventMouse* event) {
             const Vec2 point(event->getCursorX(), event->getCursorY());
             SetHovered(CanInteract() && hitTest(point, Camera::getVisitingCamera(), nullptr) &&
-                       isClippingParentContainsPoint(point), moved);
+                       isClippingParentContainsPoint(point));
         };
-        mouse->onMouseMove = [update_hover](EventMouse* event) { update_hover(event, true); };
-        mouse->onMouseUp = [update_hover](EventMouse* event) { update_hover(event, false); };
+        mouse->onMouseMove = update_hover;
+        mouse->onMouseUp = update_hover;
         getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, this);
         return true;
     }
@@ -553,12 +421,11 @@ protected:
     void updateTitleLocation() override {
         ui::Button::updateTitleLocation();
         const auto size = getContentSize();
-        const float inset = HasRoomForCrystals() ? kTitleInset / CC_CONTENT_SCALE_FACTOR() : 5.0f;
+        const float inset = size.width < 60 ? 5.0f : 10.0f;
         auto* label = getTitleRenderer();
         label->setVisible(size.width > inset * 2 && size.height > 4);
         label->setDimensions(std::max(1.0f, size.width - inset * 2),
                              std::max(1.0f, size.height - 8));
-        if (face_ == ButtonFace::Pressed) label->setPositionY(size.height / 2 - kPressOffset);
     }
 
     void onPressStateChangedToNormal() override {
@@ -578,7 +445,6 @@ protected:
     }
 
     void onExit() override {
-        if (auto* burst = getChildByName(kButtonClickEffect)) removeChild(burst);
         SetHovered(false);
         setHighlighted(false);
         ui::Button::onExit();
@@ -598,44 +464,25 @@ private:
         return false;
     }
 
-    void SetHovered(bool hovered, bool moved = false) {
+    void SetHovered(bool hovered) {
         if (hovered_ == hovered) return;
         hovered_ = hovered;
         if (isEnabled() && isBright() && !isHighlighted()) {
             ApplyFace(hovered ? ButtonFace::Hover : ButtonFace::Normal);
-            if (hovered && moved) PlayHoverSfx(kButtonHover);
         }
-    }
-
-    bool HasRoomForCrystals() const {
-        const auto size = getContentSize();
-        return hover_frame_ && size.width >= kMinWidthForCrystals / CC_CONTENT_SCALE_FACTOR() &&
-               size.height >= kMinHeightForCrystals / CC_CONTENT_SCALE_FACTOR();
-    }
-
-    static Rect CrystalRect(ButtonFace face) {
-        return CC_RECT_PIXELS_TO_POINTS(Rect(0, static_cast<int>(face) * kCrystalHeight,
-                                             kCrystalWidth, kCrystalHeight));
     }
 
     void LayoutArtwork() {
         const auto size = getContentSize();
         hover_frame_->setPreferredSize(size);
         hover_frame_->setPosition(size.width / 2, size.height / 2);
-        const float x = kCrystalInset / CC_CONTENT_SCALE_FACTOR();
-        const float y = size.height / 2 - (face_ == ButtonFace::Pressed ? kPressOffset : 0);
-        crystals_[0]->setPosition(x, y);
-        crystals_[1]->setPosition(size.width - x, y);
-        for (auto* crystal : crystals_) crystal->setVisible(HasRoomForCrystals());
     }
 
     void ApplyFace(ButtonFace face) {
-        face_ = face;
         if (hover_frame_) {
             const bool hover = face == ButtonFace::Hover;
             hover_frame_->setVisible(hover);
             if (face == ButtonFace::Normal || hover) getRendererNormal()->setVisible(!hover);
-            for (auto* crystal : crystals_) crystal->setTextureRect(CrystalRect(face));
             // The requested size can match the source size, skipping onSizeChanged().
             LayoutArtwork();
         }
@@ -646,8 +493,6 @@ private:
     }
 
     ui::Scale9Sprite* hover_frame_ = nullptr;
-    Sprite* crystals_[2] = {};
-    ButtonFace face_ = ButtonFace::Normal;
     bool hovered_ = false;
 };
 
@@ -655,77 +500,14 @@ constexpr float kConfirmWidth = 560;
 constexpr float kConfirmHeight = 280;
 constexpr float kConfirmBodyWidth = 440;
 constexpr float kConfirmLineStep = 34;
-constexpr float kConfirmAppear = 0.22f;
-constexpr float kConfirmDisappear = 0.16f;
+constexpr float kConfirmAppear = 0.15f;
+constexpr float kConfirmDisappear = 0.10f;
 constexpr uint8_t kConfirmShade = 153;
-constexpr auto kConfirmTitleFont = "fonts/SourceHanSerifSC-Heavy.otf";
-constexpr auto kConfirmButtonFont = "fonts/SourceHanSerifSC-SemiBold.otf";
-const Size kConfirmButtonSize(196, 48);
+constexpr auto kConfirmTitleFont = "fonts/SourceHanSerifSC-Medium.otf";
+const Size kConfirmButtonSize(144, 48);
 const Color4B kConfirmTitleColor(240, 228, 202, 255);
 const Color4B kConfirmBodyColor(213, 225, 218, 255);
 const Color4B kConfirmTextShadow(8, 15, 21, 255);
-
-constexpr auto kConfirmGatherMotes = "ui.confirm.gather-motes";
-constexpr auto kConfirmRestMotes = "ui.confirm.rest-motes";
-constexpr auto kConfirmHoverMotes = "ui.confirm.hover-motes";
-constexpr auto kConfirmCloseMotes = "ui.confirm.close-motes";
-constexpr float kConfirmGatherTime = 0.30f;
-const Color3B kConfirmJade(148, 229, 194);
-const Color3B kConfirmFrost(222, 242, 232);
-
-enum class ConfirmMoteShape { Dust, Diamond, Rune, Crystal };
-
-class ConfirmMoteTextures {
-public:
-    explicit ConfirmMoteTextures(bool use_crystals) {
-        auto* cache = Director::getInstance()->getTextureCache();
-        dust_ = cache->addImage(kToastMoteAtlas);
-        crystal_ = use_crystals ? cache->addImage(kClickShards) : nullptr;
-        halo_ = cache->addImage(kToastMoteHalo);
-        if (dust_) dust_->setAliasTexParameters();
-        if (crystal_) crystal_->setAliasTexParameters();
-        if (halo_) halo_->setAntiAliasTexParameters();
-    }
-
-    Sprite* Make(ConfirmMoteShape shape, float scale, bool cool_white, uint8_t halo_opacity) const {
-        const bool crystal = shape == ConfirmMoteShape::Crystal;
-        auto* atlas = crystal ? crystal_ : dust_;
-        if (!atlas) return nullptr;
-        const float tile = crystal ? 10 : 8;
-        const float x = shape == ConfirmMoteShape::Rune ? 16 : (crystal ? 10 :
-                        shape == ConfirmMoteShape::Diamond ? 8 : 0);
-        auto* sprite = Sprite::createWithTexture(atlas, CC_RECT_PIXELS_TO_POINTS(Rect(x, 0, tile, tile)));
-        if (!sprite) return nullptr;
-        sprite->setScale(scale * CC_CONTENT_SCALE_FACTOR());
-        const auto& tint = cool_white ? kConfirmFrost : kConfirmJade;
-        sprite->setColor(tint);
-        if (halo_) {
-            if (auto* halo = Sprite::createWithTexture(halo_)) {
-                halo->setPosition(sprite->getContentSize() * 0.5f);
-                halo->setColor(tint);
-                halo->setOpacity(halo_opacity);
-                sprite->setCascadeOpacityEnabled(true);
-                sprite->addChild(halo, -1);
-            }
-        }
-        return sprite;
-    }
-
-private:
-    Texture2D* dust_ = nullptr;
-    Texture2D* crystal_ = nullptr;
-    Texture2D* halo_ = nullptr;
-};
-
-void AttachConfirmMotes(Node* parent, Node* group, const char* name, float lifetime) {
-    if (group->getChildrenCount() == 0) return;
-    group->setCascadeOpacityEnabled(true);
-    group->setCameraMask(parent->getCameraMask());
-    parent->addChild(group, 1, name);
-    if (lifetime > 0) {
-        group->runAction(Sequence::create(DelayTime::create(lifetime), RemoveSelf::create(), nullptr));
-    }
-}
 
 void CenterConfirmText(Label* label, const Vec2& center) {
     const auto size = label->getContentSize();
@@ -847,109 +629,6 @@ std::vector<std::string> WrapConfirmBody(const std::string& body) {
     return rows;
 }
 
-class ConfirmButton final : public ui::Button {
-public:
-    CREATE_FUNC(ConfirmButton);
-
-    void SetCaption(const char* caption) {
-        setTitleText(caption);
-        auto* title = getTitleRenderer();
-        if (!title->setTTFConfig(TTFConfig(kConfirmButtonFont, 23))) ApplyDefaultFont(*title, 23);
-        title->setAdditionalKerning(2);
-        title->enableShadow(kConfirmTextShadow, Size(0, -1));
-        SetFace(false);
-    }
-
-protected:
-    bool init() override {
-        if (!ui::Button::init()) return false;
-        loadTextures("ui/confirm/button-normal.png", "ui/confirm/button-pressed.png");
-        ignoreContentAdaptWithSize(false);
-        setContentSize(kConfirmButtonSize);
-        setPressedActionEnabled(false);
-        setTouchEnabled(false);
-        hover_ = Sprite::create("ui/confirm/button-hover.png");
-        if (hover_) {
-            hover_->setScale(CC_CONTENT_SCALE_FACTOR());
-            hover_->setPosition(98, 24);
-            hover_->setVisible(false);
-            addProtectedChild(hover_, -2);
-        }
-        auto* mouse = EventListenerMouse::create();
-        const auto hover = [this](EventMouse* event, bool moved) {
-            const Vec2 point(event->getCursorX(), event->getCursorY());
-            const bool inside = isTouchEnabled() && hitTest(point, Camera::getVisitingCamera(), nullptr);
-            if (inside == hovered_) return;
-            hovered_ = inside;
-            if (!isHighlighted()) {
-                SetFace(false);
-                if (inside && moved) {
-                    PlayHoverSfx(kConfirmHover);
-                    WakeInscriptions();
-                }
-            }
-        };
-        mouse->onMouseMove = [hover](EventMouse* event) { hover(event, true); };
-        mouse->onMouseUp = [hover](EventMouse* event) { hover(event, false); };
-        getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, this);
-        return true;
-    }
-
-    void onPressStateChangedToNormal() override {
-        ui::Button::onPressStateChangedToNormal();
-        SetFace(false);
-    }
-
-    void onPressStateChangedToPressed() override {
-        ui::Button::onPressStateChangedToPressed();
-        SetFace(true);
-    }
-
-private:
-    void WakeInscriptions() {
-        if (getChildByName(kConfirmHoverMotes)) return;
-        auto* group = Node::create();
-        if (!group) return;
-        const ConfirmMoteTextures art(false);
-        constexpr float lifetime = 0.24f;
-        for (const float side : {-1.0f, 1.0f}) {
-            auto* mote = art.Make(ConfirmMoteShape::Dust, 0.82f, side > 0, 44);
-            if (!mote) continue;
-            mote->setPosition(98 + 70 * side, 26 + 4 * side);
-            mote->setOpacity(0);
-            group->addChild(mote);
-            mote->runAction(Spawn::createWithTwoActions(
-                EaseSineOut::create(MoveBy::create(lifetime, Vec2(2 * side, 5))),
-                Sequence::createWithTwoActions(FadeTo::create(0.075f, 166), FadeOut::create(0.165f))));
-        }
-        AttachConfirmMotes(this, group, kConfirmHoverMotes, lifetime);
-    }
-
-    void SetFace(bool pressed) {
-        const bool hover = !pressed && hovered_ && isTouchEnabled();
-        if (hover_) {
-            hover_->setVisible(hover);
-            getRendererNormal()->setVisible(!pressed && !hover);
-        }
-        if (!_titleRenderer) return;
-        setTitleColor(pressed ? Color3B(204, 210, 190) :
-                      hover ? Color3B(236, 245, 218) : Color3B(226, 212, 183));
-        CenterConfirmText(_titleRenderer, Vec2(98, pressed ? 23.0f : 24.0f));
-    }
-
-    Sprite* hover_ = nullptr;
-    bool hovered_ = false;
-};
-
-Sprite* AddConfirmSprite(Node* parent, const char* path, const Vec2& position) {
-    auto* sprite = Sprite::create(path);
-    if (!sprite) return nullptr;
-    sprite->setScale(CC_CONTENT_SCALE_FACTOR());
-    sprite->setPosition(position);
-    parent->addChild(sprite);
-    return sprite;
-}
-
 bool AddConfirmFrame(Node* parent, const char* path, const Rect& center, const Size& size) {
     const auto factor = CC_CONTENT_SCALE_FACTOR();
     auto* frame = ui::Scale9Sprite::create(CC_RECT_PIXELS_TO_POINTS(center), path);
@@ -1007,38 +686,24 @@ public:
         panel_->setCascadeOpacityEnabled(true);
         placement_->addChild(panel_, 0, "ui.confirm.panel");
 
-        AddConfirmFrame(panel_, "ui/confirm/shadow.png", Rect(88, 148, 432, 32),
-                        Size(kConfirmWidth + 48, height + 48));
         if (!AddConfirmFrame(panel_, "ui/confirm/panel.png", Rect(64, 124, 432, 32),
                              panel_->getContentSize())) {
             panel_->addChild(LayerColor::create(Color4B(30, 49, 52, 255), kConfirmWidth, height));
         }
-        crest_center_.set(center.x, height - 5);
-        crest_light_ = AddConfirmSprite(panel_, kClickGlow, crest_center_ + Vec2(0, 3));
-        if (crest_light_) {
-            crest_light_->getTexture()->setAntiAliasTexParameters();
-            crest_light_->setScale(2.15f * CC_CONTENT_SCALE_FACTOR());
-            crest_light_->setOpacity(0);
-            crest_light_->setColor(kConfirmJade);
-            crest_light_->setName("ui.confirm.crest-light");
-        }
-        crest_ = AddConfirmSprite(panel_, "ui/confirm/crest.png", crest_center_);
-        if (crest_) {
-            crest_->setLocalZOrder(2);
-            crest_->setName("ui.confirm.crest");
-        }
-        AddConfirmSprite(panel_, "ui/confirm/divider.png", Vec2(center.x, height - 96));
+        auto* divider = LayerColor::create(Color4B(189, 171, 134, 79), kConfirmWidth - 70, 1);
+        divider->setPosition(35, height - 88);
+        panel_->addChild(divider);
 
-        auto* heading = CreateLabel("", 36, kConfirmTitleColor);
-        if (!heading->setTTFConfig(TTFConfig(kConfirmTitleFont, 36))) ApplyDefaultFont(*heading, 36);
+        auto* heading = CreateLabel("", 32, kConfirmTitleColor);
+        if (!heading->setTTFConfig(TTFConfig(kConfirmTitleFont, 32))) ApplyDefaultFont(*heading, 32);
         heading->setString(title);
         heading->enableShadow(kConfirmTextShadow, Size(0, -1));
         const float title_width = heading->getContentSize().width;
         if (title_width > 496) heading->setScale(496 / title_width);
-        CenterConfirmText(heading, Vec2(center.x, height - 55));
+        CenterConfirmText(heading, Vec2(center.x, height - 52));
         panel_->addChild(heading, 1, "ui.confirm.title");
 
-        const float first_y = height - 142 - (extra - (rows.size() - 1) * kConfirmLineStep) / 2;
+        const float first_y = height - 144 - (extra - (rows.size() - 1) * kConfirmLineStep) / 2;
         auto* copy = Node::create();
         copy->setCascadeOpacityEnabled(true);
         panel_->addChild(copy, 1, "ui.confirm.body");
@@ -1049,23 +714,20 @@ public:
             CenterConfirmText(label, Vec2(center.x, first_y - i * kConfirmLineStep));
             copy->addChild(label);
         }
-        cancel_ = AddButton("取消", "ui.confirm.cancel", center.x - 110, false);
-        confirm_ = AddButton("确认", "ui.confirm.accept", center.x + 110, true);
+        cancel_ = AddButton("取消", "ui.confirm.cancel", center.x - 88, false);
+        confirm_ = AddButton("确认", "ui.confirm.accept", center.x + 88, true);
     }
 
     void Present() {
         RefreshViewport();
         scheduleUpdate();
         panel_->setOpacity(0);
-        panel_->setScale(0.94f);
-        panel_->setPosition(0, -8);
-        WakeCrest();
+        panel_->setScale(0.97f);
         runAction(FadeTo::create(kConfirmAppear, kConfirmShade));
         auto* arrive = Spawn::create(FadeIn::create(kConfirmAppear), ScaleTo::create(kConfirmAppear, 1),
-                                    MoveTo::create(kConfirmAppear, Vec2::ZERO), nullptr);
+                                    nullptr);
         panel_->runAction(Sequence::create(EaseSineOut::create(arrive), CallFunc::create([this] {
             SetButtonsInteractive(true);
-            RestCrest();
         }), nullptr));
         BindInput();
     }
@@ -1091,131 +753,14 @@ private:
         confirmation_ = nullptr;
     }
 
-    float CrestHeightScale() const {
-        // Fit the arcs above the crest even when the existing panel only has a narrow top margin.
-        const float headroom = 0.5f * (getContentSize().height / placement_->getScale() -
-                                       panel_->getContentSize().height);
-        return std::min(1.0f, (headroom - 4) / 64);
-    }
-
-    void WakeCrest() {
-        if (crest_) {
-            crest_->setOpacity(150);
-            crest_->runAction(EaseSineInOut::create(FadeTo::create(kConfirmAppear, 255)));
-        }
-        if (crest_light_) crest_light_->runAction(EaseSineIn::create(FadeTo::create(kConfirmAppear, 126)));
-        auto* group = Node::create();
-        if (!group) return;
-        group->setPosition(crest_center_);
-        const ConfirmMoteTextures art(true);
-        const Vec2 starts[] = {{-114, 13}, {-95, 36}, {-78, -3}, {-72, 50}, {-56, 22}, {-44, 42}, {-26, 58},
-                               {-18, 19}, {5, 61}, {21, 43}, {35, 24}, {52, 53}, {67, 37}, {80, 3},
-                               {96, 21}, {115, 34}};
-        const float height_scale = CrestHeightScale();
-        for (size_t i = 0; i < std::size(starts); ++i) {
-            const Vec2 start(starts[i].x, starts[i].y * height_scale);
-            const auto shape = i % 4 == 0 ? ConfirmMoteShape::Crystal :
-                               i % 4 == 1 ? ConfirmMoteShape::Rune : ConfirmMoteShape::Dust;
-            auto* mote = art.Make(shape, 0.75f + 0.11f * (i % 3), i % 3 == 0, 82);
-            if (!mote) continue;
-            mote->setPosition(start);
-            mote->setOpacity(0);
-            group->addChild(mote);
-            const float time = 0.19f + 0.021f * (i % 5);
-            ccBezierConfig arc;
-            arc.endPosition = start * 0.07f;
-            arc.controlPoint_1 = start * 0.68f + Vec2(0, 10 * height_scale);
-            arc.controlPoint_2 = start * 0.25f + Vec2(0, 5 * height_scale);
-            mote->runAction(Spawn::createWithTwoActions(EaseSineInOut::create(BezierTo::create(time, arc)),
-                Sequence::create(FadeTo::create(0.045f, 222), DelayTime::create(0.07f),
-                                 FadeOut::create(time - 0.115f), nullptr)));
-        }
-        AttachConfirmMotes(panel_, group, kConfirmGatherMotes, kConfirmGatherTime);
-    }
-
-    void RestCrest() {
-        if (crest_light_) {
-            crest_light_->stopAllActions();
-            crest_light_->runAction(RepeatForever::create(Sequence::createWithTwoActions(
-                EaseSineInOut::create(FadeTo::create(1.18f, 77)), EaseSineInOut::create(FadeTo::create(1.32f, 105)))));
-        }
-        auto* group = Node::create();
-        if (!group) return;
-        group->setPosition(crest_center_);
-        const ConfirmMoteTextures art(false);
-        const Vec2 positions[] = {{-40, 12}, {-18, 37}, {15, 27}, {46, 10}};
-        const float height_scale = CrestHeightScale();
-        for (size_t i = 0; i < std::size(positions); ++i) {
-            auto* mote = art.Make(ConfirmMoteShape::Dust, 0.69f + 0.08f * (i % 2), i % 2 != 0, 53);
-            if (!mote) continue;
-            mote->setPosition(positions[i].x, positions[i].y * height_scale);
-            mote->setOpacity(0);
-            group->addChild(mote);
-            const Vec2 travel(RandomHelper::random_real(-3.0f, 3.0f),
-                              height_scale * RandomHelper::random_real(4.0f, 8.0f));
-            const float time = 0.86f + 0.18f * i + RandomHelper::random_real(0.0f, 0.18f);
-            auto* up = Spawn::createWithTwoActions(EaseSineInOut::create(MoveBy::create(time, travel)),
-                EaseSineInOut::create(FadeTo::create(time, 140 - 5 * i)));
-            auto* down = Spawn::createWithTwoActions(EaseSineInOut::create(MoveBy::create(time, -travel)),
-                EaseSineInOut::create(FadeTo::create(time, 66 + 4 * i)));
-            mote->runAction(RepeatForever::create(Sequence::createWithTwoActions(up, down)));
-        }
-        AttachConfirmMotes(panel_, group, kConfirmRestMotes, 0);
-    }
-
-    void ReleaseCrest(bool confirmed) {
-        for (const auto* name : {kConfirmGatherMotes, kConfirmRestMotes}) {
-            if (auto* group = panel_->getChildByName(name)) panel_->removeChild(group);
-        }
-        for (auto* button : {confirm_, cancel_}) {
-            if (button) {
-                if (auto* group = button->getChildByName(kConfirmHoverMotes)) button->removeChild(group);
-            }
-        }
-        if (crest_) {
-            crest_->stopAllActions();
-            crest_->runAction(FadeTo::create(kConfirmDisappear, 150));
-        }
-        if (crest_light_) {
-            crest_light_->stopAllActions();
-            crest_light_->runAction(FadeOut::create(kConfirmDisappear));
-        }
-        if (confirmed && !confirm_) return;
-        auto* group = Node::create();
-        if (!group) return;
-        const ConfirmMoteTextures art(confirmed);
-        const float height_scale = CrestHeightScale();
-        for (const float side : {-1.0f, 1.0f}) {
-            for (int i = 0; i < 3; ++i) {
-                const auto shape = i != 1 ? ConfirmMoteShape::Dust :
-                                   confirmed ? ConfirmMoteShape::Crystal : ConfirmMoteShape::Diamond;
-                auto* mote = art.Make(shape, 0.88f + 0.07f * i, i == 1, 76);
-                if (!mote) continue;
-                const Vec2 start = confirmed ? Vec2(98 + side * (74 + 12 * i), 24 + (i - 1) * 9)
-                                             : crest_center_ + Vec2(side * (12 + 9 * i), (2 + 7 * i) * height_scale);
-                const Vec2 travel = confirmed ? Vec2(-side * (10 + 12 * i), (1 - i) * 7)
-                                              : Vec2(side * (22 - 3 * i), (6 + 6 * i) * height_scale);
-                mote->setPosition(start);
-                mote->setOpacity(209 - 14 * i);
-                group->addChild(mote);
-                mote->runAction(Spawn::create(EaseSineOut::create(MoveBy::create(kConfirmDisappear, travel)),
-                    EaseSineIn::create(FadeOut::create(kConfirmDisappear)),
-                    ScaleTo::create(kConfirmDisappear, mote->getScale() * 0.54f), nullptr));
-            }
-        }
-        AttachConfirmMotes(confirmed ? static_cast<Node*>(confirm_) : panel_, group, kConfirmCloseMotes,
-                           kConfirmDisappear);
-    }
-
-    ConfirmButton* AddButton(const char* caption, const char* name, float x, bool confirm) {
-        auto* button = ConfirmButton::create();
-        if (!button) return nullptr;
-        button->SetCaption(caption);
-        button->setCascadeOpacityEnabled(true);
-        button->setPosition(Vec2(x, 56));
-        button->addClickEventListener([this, confirm](Ref*) {
+    ui::Button* AddButton(const char* caption, const char* name, float x, bool confirm) {
+        auto* button = BrassButton::Create(caption, kConfirmButtonSize, [this, confirm] {
             Close(confirm);
         });
+        if (!button) return nullptr;
+        button->setTouchEnabled(false);
+        button->setCascadeOpacityEnabled(true);
+        button->setPosition(Vec2(x, 53));
         panel_->addChild(button, 1, name);
         return button;
     }
@@ -1278,14 +823,10 @@ private:
         closing_ = true;
         if (!confirmed) ClearConfirmation();
         SetButtonsInteractive(false);
-        PlaySfx(confirmed ? kConfirmAccept : kConfirmCancel);
-        ReleaseCrest(confirmed);
         stopAllActions();
         panel_->stopAllActions();
         runAction(FadeOut::create(kConfirmDisappear));
-        auto* leave = Spawn::create(FadeOut::create(kConfirmDisappear),
-                                    ScaleTo::create(kConfirmDisappear, 0.96f),
-                                    MoveTo::create(kConfirmDisappear, Vec2(0, -4)), nullptr);
+        auto* leave = FadeOut::create(kConfirmDisappear);
         panel_->runAction(Sequence::create(leave, CallFunc::create([this] {
             auto action = confirmation_ ? std::move(confirmation_->action) : std::function<void()>{};
             removeFromParent();
@@ -1295,16 +836,15 @@ private:
 
     Node* placement_ = nullptr;
     Node* panel_ = nullptr;
-    Sprite* crest_ = nullptr;
-    Sprite* crest_light_ = nullptr;
-    Vec2 crest_center_;
-    ConfirmButton* cancel_ = nullptr;
-    ConfirmButton* confirm_ = nullptr;
+    ui::Button* cancel_ = nullptr;
+    ui::Button* confirm_ = nullptr;
     Vec2 origin_;
     bool closing_ = false;
     RefPtr<ConfirmCallback> confirmation_;
 };
 
+constexpr auto kClickShards = "ui/button/click-effect/shards.png";
+constexpr auto kClickGlow = "ui/button/click-effect/glow.png";
 constexpr auto kVictoryName = "ui.victory";
 constexpr auto kVictoryGather = "ui.victory.gather";
 constexpr auto kVictoryBurst = "ui.victory.burst";
@@ -1539,7 +1079,7 @@ Label* CreateLabel(const std::string& text, float font_size, const Color4B& colo
 
 ui::Button* CreateButton(const std::string& title, const Size& size,
                          std::function<void()> on_click) {
-    return RelicButton::Create(title, size, std::move(on_click));
+    return BrassButton::Create(title, size, std::move(on_click));
 }
 
 void ShowToast(Node* parent, const std::string& message, bool is_error) {
@@ -1566,7 +1106,6 @@ void ShowToast(Node* parent, const std::string& message, bool is_error) {
         host->addChild(toast, kOverlay - 1, kToastName);
     }
     toast->Present(center, scale, max_width, new_message);
-    if (new_message) PlaySfx(is_error ? kToastErrorSfx : kToastNormalSfx);
 }
 
 void ShowConfirmDialog(Node* parent, const std::string& title,
@@ -1582,13 +1121,10 @@ void ShowConfirmDialog(Node* parent, const std::string& title,
     if (auto* toast = host->getChildByName(kToastName)) toast->removeFromParent();
     host->addChild(dialog, kOverlay + 1, kConfirmName);
     dialog->Present();
-    PlaySfx(kConfirmOpen);
 }
 
-void PlaySfx(const std::string& path) {
-    if (!path.empty() && FileUtils::getInstance()->isFileExist(path)) {
-        AudioEngine::play2d(path, false, kSfxVolume);
-    }
+void PlaySfx(const std::string& /*path*/) {
+    // Keep existing scene calls valid without looking up retired audio assets.
 }
 
 void SpawnVictoryParticles(Node* parent, const Vec2& pos) {

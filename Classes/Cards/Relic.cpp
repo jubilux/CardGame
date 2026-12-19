@@ -11,7 +11,7 @@ class HarborCharm final : public Relic {
 public:
     RelicId Id() const override { return 1; }
     std::string Name() const override { return "开场护符"; }
-    std::string Description() const override { return "战斗开始时获得 4 点护盾，首轮保留。"; }
+    std::string Description() const override { return "战斗开始时获得 4 点护盾，仅首轮生效。"; }
     void OnBattleStart(IBattleEffects& fx, PlayerId owner) override {
         fx.GainBlock(owner, 4);
     }
