@@ -12,7 +12,7 @@ public:
     int Id() const override { return 1; }
     const char* Name() const override { return "铁壁战士"; }
     const char* PassiveDescription() const override {
-        return "打出防御牌时自身额外获得 2 点护盾。新回合最多保留 5 点护盾。";
+        return "打出防御牌时自身额外获得 2 点护盾。新回合可保留至多 5 点护盾。";
     }
     int MaxHp() const override { return 48; }
     int MaxRetainedBlock() const override { return 5; }
