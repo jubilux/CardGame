@@ -73,15 +73,17 @@ bool BattleLogPanel::init()
     background_->addChild(title, 2);
 
     toggle_button_ = ui_helper::CreateButton(
-        "展开战斗日志",
-        Size(180, 42),
+        "战斗日志",
+        Size(112, 34),
         [this]()
         {
             ToggleCollapsed();
         });
 
+    toggle_button_->setTitleFontSize(16);
+
     toggle_button_->setPosition(
-        Vec2(kPanelWidth - 90, 21));
+        Vec2(kPanelWidth - 56, 21));
 
     addChild(toggle_button_, 2);
 
@@ -123,8 +125,8 @@ void BattleLogPanel::ToggleCollapsed()
 
     toggle_button_->setTitleText(
         collapsed_
-        ? "展开战斗日志"
-        : "收起战斗日志");
+        ? "战斗日志"
+        : "收起日志");
 
     if (!collapsed_)
     {

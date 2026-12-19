@@ -734,6 +734,12 @@ bool EnemyView::InitWithSnapshot(
             break;
     }
 
+    // 敌人整体尺寸缩放比例
+    constexpr float kEnemyArtScale = 0.90f;
+
+    width *= kEnemyArtScale;
+    height *= kEnemyArtScale;
+
     setContentSize(Size(width, height));
 
     // 以脚底中心为定位点
@@ -819,8 +825,8 @@ bool EnemyView::InitWithSnapshot(
         // 史莱姆的图片上下存在透明留白
         if (enemy.kind == SlimeEnemy::kKind)
         {
-            displayWidth = 225.0f;
-            displayHeight = 225.0f;
+            displayWidth = 225.0f * kEnemyArtScale;
+            displayHeight = 225.0f * kEnemyArtScale;
         }
 
         const float scaleX =
@@ -840,7 +846,7 @@ bool EnemyView::InitWithSnapshot(
 
         if (enemy.kind == SlimeEnemy::kKind)
         {
-            offsetY = -30.0f;
+            offsetY = -30.0f * kEnemyArtScale;
         }
         else if (enemy.kind == WraithEnemy::kKind)
         {
