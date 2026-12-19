@@ -93,6 +93,13 @@ private:
     void RefreshEnemies();
     void RefreshHand();
 
+    // 播放指定手牌的抽牌动画
+    void PlayDrawCards(
+        const std::vector<CardInstanceId>& ids);
+
+    // 播放整手抽牌动画
+    void PlayFullHandDraw();
+
     void CreatePlayerView(
         PlayerView& view,
         const PlayerSnapshot& player,

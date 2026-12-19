@@ -6,6 +6,7 @@
 #include "Cards/CardFactory.h"
 #include "Cards/Character.h"
 #include "Cards/HandLayer.h"
+#include "Cards/CardView.h"
 #include "Cards/RelicLayer.h"
 
 #include "Adventure/EnemyView.h"
@@ -19,6 +20,207 @@
 #include <cmath>
 
 USING_NS_CC;
+
+namespace
+{
+    // 回合结束时播放剩余手牌进入弃牌堆的动画
+    float PlayEndTurnDiscardAnimation(
+        Node* scene,
+        HandLayer* handLayer,
+        const PlayerSnapshot& player)
+    {
+        if (!scene || !handLayer || player.hand.empty())
+        {
+            return 0.0f;
+        }
+
+        // 单张卡牌飞行时间
+        constexpr float flightTime = 0.28f;
+
+        // 相邻卡牌飞出的时间间隔
+        constexpr float interval = 0.05f;
+
+        // 弃牌堆中心位置
+        const Vec2 discardPosition(1185.0f, 165.0f);
+
+        int index = 0;
+
+        for (const auto& card : player.hand)
+        {
+            // 获取原有手牌节点
+            const std::string cardName =
+                "hand." + std::to_string(card.instance_id);
+
+            auto* original =
+                handLayer->getChildByName(cardName);
+
+            if (!original)
+            {
+                continue;
+            }
+
+            // 创建临时卡牌副本
+            // 避免影响 HandLayer 内部的手牌管理
+            auto* copy =
+                CardView::Create(card.card_id);
+
+            if (!copy)
+            {
+                continue;
+            }
+
+            // 获取实际卡牌显示节点
+            Node* visual = original;
+
+            for (auto* child : original->getChildren())
+            {
+                if (child->getChildByName("card.body"))
+                {
+                    visual = child;
+                    break;
+                }
+            }
+
+            // 获取原卡牌的实际中心
+            const auto size =
+                visual->getContentSize();
+
+            const Vec2 worldPosition =
+                visual->convertToWorldSpace(
+                    Vec2(
+                        size.width * 0.5f,
+                        size.height * 0.5f));
+
+            const Vec2 startPosition =
+                scene->convertToNodeSpace(worldPosition);
+
+            // 继承原卡牌缩放比例
+            float startScale =
+                original->getScaleX();
+
+            if (visual != original)
+            {
+                startScale *= visual->getScaleX();
+            }
+
+            copy->setPosition(startPosition);
+
+            copy->setScale(startScale);
+
+            copy->setRotation(original->getRotation());
+
+            scene->addChild(copy, 12);
+
+            // =====================================
+            // 贝塞尔曲线飞行轨迹
+            // =====================================
+
+            const Vec2 delta =
+                discardPosition - startPosition;
+
+            ccBezierConfig path;
+
+            path.controlPoint_1 =
+                startPosition +
+                delta * 0.20f +
+                Vec2(0, 130);
+
+            path.controlPoint_2 =
+                startPosition +
+                delta * 0.75f +
+                Vec2(0, 100);
+
+            path.endPosition = discardPosition;
+
+            // 弧线飞行
+            auto* fly =
+                EaseSineInOut::create(
+                    BezierTo::create(
+                        flightTime,
+                        path));
+
+            // 飞行过程中逐渐缩小
+            auto* shrink =
+                ScaleTo::create(
+                    flightTime,
+                    0.035f);
+
+            // 飞行过程中轻微旋转
+            auto* rotate =
+                RotateTo::create(
+                    flightTime,
+                    35.0f);
+
+            // 同时执行移动、缩放、旋转
+            auto* animation =
+                Spawn::create(
+                    fly,
+                    shrink,
+                    rotate,
+                    nullptr);
+
+            // 每张牌依次飞出
+            copy->runAction(
+                Sequence::create(
+                    DelayTime::create(
+                        interval * index),
+                    animation,
+                    RemoveSelf::create(),
+                    nullptr));
+
+            ++index;
+        }
+
+        if (index == 0)
+        {
+            return 0.0f;
+        }
+
+        // 计算所有卡牌完成动画所需时间
+        const float totalTime =
+            flightTime +
+            interval * (index - 1);
+
+        // =====================================
+        // 弃牌堆金色光圈反馈
+        // =====================================
+
+        auto* ring = DrawNode::create();
+
+        ring->drawCircle(
+            Vec2::ZERO,
+            32.0f,
+            0.0f,
+            48,
+            false,
+            Color4F(
+                1.0f,
+                0.80f,
+                0.35f,
+                0.95f));
+
+        ring->setPosition(discardPosition);
+
+        ring->setScale(0.0f);
+
+        scene->addChild(ring, 11);
+
+        ring->runAction(
+            Sequence::create(
+                DelayTime::create(totalTime),
+                Spawn::create(
+                    ScaleTo::create(
+                        0.16f,
+                        1.4f),
+                    FadeOut::create(
+                        0.16f),
+                    nullptr),
+                RemoveSelf::create(),
+                nullptr));
+
+        return totalTime;
+    }
+}
 
 BattleScene* BattleScene::CreateScene()
 {
@@ -312,6 +514,8 @@ void BattleScene::RefreshFromSnapshot()
 
         RefreshAllViews();
 
+        PlayFullHandDraw();
+
         return;
     }
 
@@ -523,7 +727,10 @@ void BattleScene::CommitPendingSnapshot()
         return;
     }
 
-    // 使用战斗核心最终状态进行校准
+    // 保存本次是否为回合切换
+    const bool newTurn = resolving_turn_;
+
+    // 提交最新战斗状态
     snapshot_ = std::move(
         pending_snapshot_);
 
@@ -533,10 +740,19 @@ void BattleScene::CommitPendingSnapshot()
 
     resolving_turn_ = false;
 
-    // 恢复完整界面
+    // 先创建并刷新手牌
     RefreshAllViews();
 
-    hud_layer_->SetAnimationBusy(false);
+    // 再调用抽牌动画
+    if (newTurn &&
+        !snapshot_.IsFinished() &&
+        IsMyTurn())
+    {
+        PlayFullHandDraw();
+    }
+
+    hud_layer_->SetAnimationBusy(
+        IsPlayingBattleEvents());
 }
 
 // =========================================
@@ -1502,6 +1718,55 @@ void BattleScene::RefreshHand()
         nullptr);
 }
 
+void BattleScene::PlayDrawCards(
+    const std::vector<CardInstanceId>& ids)
+{
+    if (!hand_layer_ ||
+        ids.empty() ||
+        !IsMyTurn() ||
+        snapshot_.IsFinished())
+    {
+        return;
+    }
+
+    // 调用成员二提供的抽牌动画
+    const float duration =
+        hand_layer_->PlayDrawAnimation(ids);
+
+    if (duration > 0.0f)
+    {
+        // 等待抽牌动画播放完成
+        event_wait_time_ = std::max(
+            event_wait_time_,
+            duration);
+
+        if (hud_layer_)
+        {
+            hud_layer_->SetAnimationBusy(true);
+        }
+    }
+}
+
+void BattleScene::PlayFullHandDraw()
+{
+    const auto* player = GetLocalPlayer();
+
+    if (!player)
+    {
+        return;
+    }
+
+    std::vector<CardInstanceId> ids;
+
+    ids.reserve(player->hand.size());
+
+    for (const auto& card : player->hand)
+    {
+        ids.push_back(card.instance_id);
+    }
+
+    PlayDrawCards(ids);
+}
 
 bool BattleScene::SubmitCard(EntityId target_id)
 {
@@ -1760,6 +2025,17 @@ void BattleScene::update(float dt)
         CommitPendingSnapshot();
     }
 
+    // 提交快照后可能刚刚启动抽牌动画
+    if (IsPlayingBattleEvents())
+    {
+        if (hud_layer_)
+        {
+            hud_layer_->SetAnimationBusy(true);
+        }
+
+        return;
+    }
+
     if (hud_layer_)
     {
         hud_layer_->SetAnimationBusy(false);
@@ -1832,6 +2108,9 @@ void BattleScene::BindDrag()
     hand_layer_->SetPlayAnimationLayout(
         convertToWorldSpace(Vec2(640, 360)),
         convertToWorldSpace(Vec2(1185, 165)));
+    // 设置抽牌堆动画起点
+    hand_layer_->SetDrawAnimationLayout(
+        convertToWorldSpace(Vec2(73, 66)));
 }
 
 bool BattleScene::BeginDrag(CardInstanceId id)
@@ -3229,7 +3508,25 @@ float BattleScene::PlayBattleEvent(
 
         case BattleEventType::PlayerTurnEnd:
         {
-            return 0.15f;
+            // 获取回合结束前的玩家手牌
+            const auto* player = GetLocalPlayer();
+
+            if (!player ||
+                player->id != event.source_id)
+            {
+                return 0.0f;
+            }
+
+            // 播放剩余手牌弃置动画
+            const float duration =
+                PlayEndTurnDiscardAnimation(
+                    this,
+                    hand_layer_,
+                    *player);
+
+            // 等待所有手牌进入弃牌堆
+            // 随后再播放敌人的行动
+            return duration;
         }
 
         // =====================================
