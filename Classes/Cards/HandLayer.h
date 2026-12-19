@@ -4,6 +4,7 @@
 #include "cocos2d.h"
 
 #include <functional>
+#include <vector>
 
 class CardView;
 
@@ -59,6 +60,12 @@ public:
         const cocos2d::Vec2& discard_world_pos
     );
 
+    // 抽牌堆中心，使用世界坐标。展示中心沿用出牌布局。
+    void SetDrawAnimationLayout(const cocos2d::Vec2& draw);
+
+    // Refresh 后按抽取顺序传入本批实例号，返回事件队列应等待的秒数。
+    float PlayDrawAnimation(const std::vector<CardInstanceId>& ids);
+
 private:
     struct Slot {
         CardSnapshot card;
@@ -66,10 +73,13 @@ private:
         TargetType target;
         int cost;
         cocos2d::Rect home;
+        cocos2d::Vec2 previous_position;
+        float previous_rotation = 0;
     };
     Slot* Find(CardInstanceId id);
     CardInstanceId Pick(const cocos2d::Vec2& world);
     void Layout(bool instant = false);
+    void FinishDraw();
     void Move(cocos2d::Touch* touch);
     void Release(cocos2d::Touch* touch);
     void onExit() override;
@@ -81,4 +91,6 @@ private:
     bool turn_ = false, dragging_ = false, attempted_ = false, valid_ = false;
     bool has_layout_ = false;
     cocos2d::Vec2 showcase_, discard_;
+    cocos2d::Vec2 draw_;
+    bool has_draw_layout_ = false, drawing_ = false;
 };

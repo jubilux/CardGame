@@ -12,6 +12,8 @@ constexpr float kPreviewBottom = 18;
 constexpr float kMaxAngle = 12;
 constexpr float kThreshold = 10;
 constexpr int kSlide = 721;
+constexpr int kDraw = 722;
+constexpr float kFlight = .22f, kStagger = .07f, kHold = .35f, kReturn = .24f;
 
 bool Aimed(TargetType target) {
     return target == TargetType::SingleEnemy || target == TargetType::AllyOrSelf;
@@ -26,7 +28,7 @@ bool HandLayer::init() {
     if (!Layer::init()) return false;
     auto* mouse = EventListenerMouse::create();
     mouse->onMouseMove = [this](EventMouse* e) {
-        if (pressed_ || pending_) return;
+        if (drawing_ || pressed_ || pending_) return;
         auto id = Pick({e->getCursorX(), e->getCursorY()});
         if (hover_ != id) { hover_ = id; Layout(); }
     };
@@ -34,7 +36,7 @@ bool HandLayer::init() {
     auto* listener = EventListenerTouchOneByOne::create();
     listener->setSwallowTouches(true);
     listener->onTouchBegan = [this](Touch* t, Event*) {
-        if (pressed_ || pending_) return false;
+        if (drawing_ || pressed_ || pending_) return false;
         const auto id = Pick(t->getLocation());
         if (!id) return false;
         touch_id_ = t->getID();
@@ -58,6 +60,10 @@ HandLayer::Slot* HandLayer::Find(CardInstanceId id) {
 
 void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
                         bool turn, std::function<void(CardInstanceId)>) {
+    if (drawing_) {
+        stopActionByTag(kDraw);
+        FinishDraw();
+    }
     if (pressed_) CancelDrag();
     energy_ = player.energy;
     turn_ = turn;
@@ -66,6 +72,8 @@ void HandLayer::Refresh(const PlayerSnapshot& player, CardInstanceId,
         auto* old = Find(c.instance_id);
         if (old && old->card.card_id == c.card_id) {
             next.push_back(*old);
+            next.back().previous_position = old->view->getPosition();
+            next.back().previous_rotation = old->view->getRotation();
             old->view = nullptr;
             continue;
         }
@@ -105,7 +113,7 @@ CardInstanceId HandLayer::Pick(const Vec2& world) {
 }
 
 void HandLayer::Layout(bool instant) {
-    if (slots_.empty()) return;
+    if (drawing_ || slots_.empty()) return;
     const auto size = getContentSize();
     const int count = static_cast<int>(slots_.size());
     constexpr float height = CardView::kHandHeight;
@@ -177,6 +185,10 @@ void HandLayer::Layout(bool instant) {
                                 std::abs(v->getRotation()-rotation) < .1f)) {
             v->setPosition(position);
             v->setRotation(rotation);
+            if (s.previous_position == Vec2::ZERO) {
+                s.previous_position = position;
+                s.previous_rotation = rotation;
+            }
         } else {
             auto* slide = EaseSineOut::create(Spawn::create(MoveTo::create(.14f, position),
                 RotateTo::create(.14f, rotation), nullptr));
@@ -239,6 +251,10 @@ void HandLayer::CancelDrag() {
 }
 
 void HandLayer::onExit() {
+    if (drawing_) {
+        stopActionByTag(kDraw);
+        FinishDraw();
+    }
     CancelDrag();
     Layer::onExit();
 }
@@ -251,6 +267,91 @@ void HandLayer::SetPlayAnimationLayout(const Vec2& showcase, const Vec2& discard
     showcase_ = showcase;
     discard_ = discard;
     has_layout_ = true;
+}
+
+void HandLayer::SetDrawAnimationLayout(const Vec2& draw) {
+    draw_ = draw;
+    has_draw_layout_ = true;
+}
+
+void HandLayer::FinishDraw() {
+    drawing_ = false;
+    for (auto& s : slots_) {
+        s.view->setVisible(true);
+        s.view->setScale(CardView::kHandHeight / 700);
+    }
+    Layout(true);
+}
+
+float HandLayer::PlayDrawAnimation(const std::vector<CardInstanceId>& ids) {
+    if (!has_draw_layout_ || drawing_ || pending_ || ids.empty()) return 0;
+    std::vector<Slot*> batch;
+    for (auto id : ids) {
+        auto* slot = Find(id);
+        if (slot && std::find(batch.begin(), batch.end(), slot) == batch.end())
+            batch.push_back(slot);
+    }
+    if (batch.empty()) return 0;
+    CancelDrag();
+    Layout(true);
+    const int count = static_cast<int>(batch.size());
+    const float width = count <= 2 ? 225.f : count == 3 ? 210.f : count == 4 ? 190.f :
+        std::min(175.f, 1170.f / count - 15.f);
+    const float collect = kFlight + kStagger * (count - 1) + kHold;
+    const float duration = collect + kReturn;
+    const Vec2 origin = convertToNodeSpace(draw_);
+    const Vec2 center = has_layout_ ? convertToNodeSpace(showcase_) :
+        convertToNodeSpace(Director::getInstance()->getVisibleOrigin() +
+                           Director::getInstance()->getVisibleSize() * .5f);
+
+    // 共用一条时间轴，直接移动无点击监听的战斗牌，最后恢复费用状态与扇形层级。
+    struct Motion {
+        CardView* view;
+        Vec2 start, display, home;
+        float rotation, angle;
+        int index;
+    };
+    std::vector<Motion> motions;
+    for (auto& slot : slots_) {
+        auto* view = slot.view;
+        const auto it = std::find(batch.begin(), batch.end(), &slot);
+        int i = it == batch.end() ? -1 : static_cast<int>(it - batch.begin());
+        Vec2 display = center + Vec2((i - (count - 1) * .5f) * (width + 15), 0);
+        motions.push_back({view, slot.previous_position, display, view->getPosition(),
+                           slot.previous_rotation, view->getRotation(), i});
+        if (i >= 0) {
+            view->setLocalZOrder(100 + i);
+            view->ApplyVisualState(CardView::Focus::Idle, false, true, false);
+        }
+    }
+    drawing_ = true;
+    auto animate = [motions, origin, width, collect](float t) {
+        float r = std::clamp((t - collect) / kReturn, 0.f, 1.f);
+        r = r * r * (3 - 2 * r);
+        for (const auto& m : motions) {
+            auto* v = m.view;
+            if (m.index < 0) {
+                v->setPosition(m.start.lerp(m.home, r));
+                v->setRotation(m.rotation + (m.angle - m.rotation) * r);
+                continue;
+            }
+            float p = std::clamp((t - m.index * kStagger) / kFlight, 0.f, 1.f);
+            v->setVisible(p > 0);
+            float f = 1 - (1 - p) * (1 - p);
+            float arc = std::sin(p * 3.14159265f);
+            Vec2 pos = origin.lerp(m.display, f) + Vec2(0, 38 * arc * arc);
+            v->setPosition(pos.lerp(m.home, r));
+            v->setRotation(-13 * (1 - f) + m.angle * r);
+            float scale = (49 + (width - 49) * f) / 500;
+            v->setScale(scale + (CardView::kHandHeight / 700 - scale) * r);
+        }
+    };
+    animate(0);
+    auto* action = Sequence::create(ActionFloat::create(duration, 0, duration, animate),
+        CallFunc::create([this] { FinishDraw(); }), nullptr);
+    action->setTag(kDraw);
+    runAction(action);
+    return duration;
 }
 
 void HandLayer::NotifyPlayResult(CardInstanceId id, bool success) {
