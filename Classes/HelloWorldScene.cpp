@@ -1,18 +1,18 @@
 /****************************************************************************
  Copyright (c) 2017-2018 Xiamen Yaji Software Co., Ltd.
- 
+
  http://www.cocos2d-x.org
- 
+
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal
  in the Software without restriction, including without limitation the rights
  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  copies of the Software, and to permit persons to whom the Software is
- furnished to do so, subject to the following conditions: 
- 
+ furnished to do so, subject to the following conditions:
+
  The above copyright notice and this permission notice shall be included in
  all copies or substantial portions of the Software.
- 
+
  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
@@ -23,6 +23,9 @@
  ****************************************************************************/
 
 #include "HelloWorldScene.h"
+#include "Network/NetworkBattleSync.h"
+#include "Network/LanDiscovery.h"
+#include "ui/UITextField.h"
 
 #include "Adventure/AdventureManager.h"
 #include "Adventure/MapScene.h"
@@ -950,6 +953,205 @@ namespace
         return scene;
     }
 
+    // 房间持有同步器；进入战场后由 BattleScene 继续轮询同一个连接。
+    class HarborLobby final : public Scene
+    {
+        using Button = cocos2d::ui::Button;
+        std::shared_ptr<NetworkBattleSync> sync;
+        LanDiscovery discovery;
+        Node* entry = nullptr, * room = nullptr;
+        Label* status = nullptr, * seats[2] = {};
+        Button* found = nullptr, * ready = nullptr, * start = nullptr;
+        cocos2d::ui::TextField* ip = nullptr;
+        std::vector<RoomAdvert> hosts;
+        size_t index = 0;
+        bool host = false, leaving = false, scanning = false;
+        float elapsed = 0, scanTime = 1;
+        std::string last;
+
+        Label* Caption(Node* parent, const std::string& value, float y, float size)
+        {
+            auto* p = ui_helper::CreateLabel(value, size, Color4B(243, 216, 160, 255));
+            p->setPosition(Vec2(640, y));
+            parent->addChild(p);
+            return p;
+        }
+        Button* Add(Node* parent, const std::string& title, float x, float y,
+            float width, std::function<void()> action)
+        {
+            auto* b = ui_helper::CreateButton(title, Size(width, 54), std::move(action));
+            b->setPosition(Vec2(x, y));
+            parent->addChild(b);
+            return b;
+        }
+        void Scan()
+        {
+            sync.reset();
+            discovery.StopAdvertising();
+            discovery.StopScanning();
+            scanning = discovery.StartScanning();
+            hosts.clear();
+            index = 0;
+            scanTime = 1;
+            last.clear();
+            entry->setVisible(true);
+            room->setVisible(false);
+            found->setEnabled(false);
+            found->setTitleText("搜索附近房间");
+            status->setString(scanning ? "连接同一局域网，或输入房主的 IPv4 地址" :
+                "自动发现不可用，请输入房主 IPv4 地址");
+        }
+        void Connect(bool create, std::string address)
+        {
+            if (sync || leaving) return;
+            if (!create && address.empty()) {
+                ui_helper::ShowToast(this, "请填写房主 IPv4 地址", true);
+                return;
+            }
+            ip->didNotSelectSelf();
+            entry->setVisible(false);
+            discovery.StopScanning();
+            elapsed = 0;
+            host = create;
+            sync = std::make_shared<NetworkBattleSync>();
+            if (host) {
+                sync->OpenHost();
+                bool advertised = sync->Stage() == NetStage::Waiting &&
+                    discovery.StartAdvertising("Fog Harbor", config::kTcpPort);
+                status->setString(advertised ? "房间已创建，等待队友加入…" :
+                    "请队友使用本机 IPv4 地址加入");
+            }
+            else {
+                sync->OpenGuest(address);
+                status->setString("正在连接 " + address);
+            }
+        }
+        void Pick(int role)
+        {
+            if (sync && sync->Stage() == NetStage::Room) sync->SetReady(role, false);
+        }
+    public:
+        CREATE_FUNC(HarborLobby);
+        bool init() override
+        {
+            if (!Scene::init()) return false;
+            CreateMenuBackground(this);
+            auto* panel = LayerColor::create(Color4B(6, 17, 30, 218), 820, 530);
+            panel->setPosition(Vec2(230, 115));
+            addChild(panel);
+            auto* rule = DrawNode::create();
+            rule->drawSegment(Vec2(270, 555), Vec2(1010, 555), 1, Color4F(.78f, .62f, .32f, .9f));
+            addChild(rule);
+            Caption(this, "双人合作  ·  雾港会合", 599, 34);
+            status = Caption(this, "", 510, 21);
+            entry = Node::create();
+            room = Node::create();
+            addChild(entry);
+            addChild(room);
+            Add(entry, "创建房间", 640, 429, 300, [this] { Connect(true, ""); });
+            found = Add(entry, "搜索附近房间", 592, 348, 360, [this] {
+                if (!hosts.empty()) Connect(false, hosts[index].host_ip);
+                });
+            Add(entry, "换一个", 852, 348, 136, [this] {
+                if (hosts.empty()) return;
+                index = (index + 1) % hosts.size();
+                found->setTitleText("加入  " + hosts[index].host_ip);
+                });
+            auto* fieldBg = LayerColor::create(Color4B(35, 57, 73, 245), 290, 48);
+            fieldBg->setPosition(Vec2(360, 242));
+            entry->addChild(fieldBg);
+            ip = cocos2d::ui::TextField::create("房主 IPv4 地址", "fonts/SourceHanSerifSC-Regular.otf", 22);
+            ip->setMaxLengthEnabled(true);
+            ip->setMaxLength(15);
+            ip->setPosition(Vec2(505, 266));
+            ip->setTouchSize(Size(290, 48));
+            ip->setTouchAreaEnabled(true);
+            entry->addChild(ip);
+            Add(entry, "直接加入", 810, 266, 220, [this] { Connect(false, ip->getString()); });
+            seats[0] = Caption(room, "", 444, 23);
+            seats[1] = Caption(room, "", 394, 23);
+            Add(room, "铁壁战士", 495, 315, 246, [this] { Pick(1); });
+            Add(room, "雾港毒术师", 785, 315, 246, [this] { Pick(2); });
+            ready = Add(room, "准备", 495, 236, 246, [this] {
+                if (!sync || sync->Stage() != NetStage::Room) return;
+                const auto seat = sync->Lobby().Seats()[host ? 0 : 1];
+                sync->SetReady(seat.role_id, !seat.ready);
+                });
+            start = Add(room, "开始战斗", 785, 236, 246, [this] {
+                if (sync && host) sync->StartBattle();
+                });
+            Add(this, "返回", 640, 158, 174, [this] {
+                if (leaving) return;
+                if (sync) { Scan(); return; }
+                leaving = true;
+                discovery.StopScanning();
+                Go(ModePage());
+                });
+            Scan();
+            scheduleUpdate();
+            return true;
+        }
+        void update(float dt) override
+        {
+            if (leaving || Director::getInstance()->getRunningScene() != this) return;
+            if (!sync) {
+                scanTime += dt;
+                if (!scanning || scanTime < .45f) return;
+                scanTime = 0;
+                hosts = discovery.PollDiscoveredRooms();
+                if (index >= hosts.size()) index = 0;
+                found->setEnabled(!hosts.empty());
+                found->setTitleText(hosts.empty() ? "搜索附近房间" : "加入  " + hosts[index].host_ip);
+                return;
+            }
+            sync->Tick();
+            const auto stage = sync->Stage();
+            if (stage == NetStage::Waiting) {
+                if (host) discovery.PollDiscoveredRooms();
+                else if ((elapsed += dt) > 12.f) {
+                    Scan();
+                    ui_helper::ShowToast(this, "连接超时，请检查房主地址和网络", true);
+                }
+                return;
+            }
+            discovery.StopAdvertising();
+            if (stage == NetStage::Failed) {
+                const auto error = sync->Notice();
+                Scan();
+                ui_helper::ShowToast(this, "连接失败：" + error, true);
+                return;
+            }
+            if (stage == NetStage::Room) {
+                room->setVisible(true);
+                const auto& lobby = sync->Lobby();
+                const auto key = lobby.Encode();
+                if (key == last) return;
+                last = key;
+                status->setString(host ? "你是房主  ·  双方准备后可开战" : "你是队友  ·  准备后等待房主开战");
+                for (int i = 0; i < 2; ++i) {
+                    auto seat = lobby.Seats()[i];
+                    seats[i]->setString(std::string(i == 0 ? "P1 房主    " : "P2 队友    ") +
+                        (seat.role_id == 1 ? "铁壁战士" : "雾港毒术师") +
+                        (seat.ready ? "    已准备" : "    未准备"));
+                }
+                ready->setTitleText(lobby.Seats()[host ? 0 : 1].ready ? "取消准备" : "准备");
+                start->setTitleText(host ? "开始战斗" : "等待房主");
+                start->setEnabled(host && lobby.CanStart());
+            }
+            else if ((stage == NetStage::Fight || stage == NetStage::Finished) && sync->Revision()) {
+                auto* fight = BattleScene::CreateOnline(sync);
+                if (!fight) {
+                    Scan();
+                    ui_helper::ShowToast(this, "无法加载战斗", true);
+                    return;
+                }
+                fight->SetSoloCallbacks([](const BattleSnapshot&) { Go(ModePage()); }, [] { Back(); });
+                leaving = true;
+                Go(fight);
+            }
+        }
+    };
+
     Scene* ModePage()
     {
         auto* scene = Scene::create();
@@ -1080,13 +1282,8 @@ namespace
             "使用援护卡牌\n"
             "共同迎战强敌",
             Color4B(107, 222, 216, 255),
-            "尚未开放",
-            [scene]()
-            {
-                ui_helper::ShowToast(
-                    scene,
-                    "联机功能正在开发中");
-            });
+            "进入大厅",
+            []() { Go(HarborLobby::create()); });
 
         // 固定种子模式
         create_mode(

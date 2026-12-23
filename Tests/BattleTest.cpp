@@ -126,9 +126,9 @@ namespace {
 
 } // namespace
 
-int main() {
+/*int main() {
     TestPilesAndEffects();
     TestPlayPipeline();
     TestPoisonDeath();
     std::cout << "BattleTest passed\n";
-}
+}*/

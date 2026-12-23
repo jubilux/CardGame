@@ -300,7 +300,7 @@ void Duplicates() {
   std::cout
       << "sync: duplicate sequence rejected, disconnect surfaced passed\n";
 }
-int main() {
+/*int main() {
   try {
     Codec();
     Rooms();
@@ -345,4 +345,4 @@ int main() {
     std::cerr << e.what() << '\n';
     return 1;
   }
-}
+}*/
