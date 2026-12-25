@@ -42,7 +42,7 @@ private:
 
         int character_id = 0;
 
-        std::string character_name;
+
 
         // 玩家整体节点
         cocos2d::Node* root = nullptr;
@@ -55,8 +55,8 @@ private:
         // 角色地面阴影
         cocos2d::DrawNode* shadow = nullptr;
 
-        // 玩家姓名
-        cocos2d::Label* name_label = nullptr;
+        cocos2d::Node* guard = nullptr;
+        cocos2d::Label* guard_value = nullptr;
 
         // 血条背景
         cocos2d::DrawNode* hp_background = nullptr;
@@ -86,6 +86,8 @@ private:
         float last_hp_ratio = -1.0f;
     };
 
+    void ShowPhase(const std::string& first, const std::string& next = "");
+    bool result_shown_ = false;
     bool InitWithSetup(const BattleSetup& setup);
 
     void CreateBackground();

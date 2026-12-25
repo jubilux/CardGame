@@ -5,7 +5,7 @@
 #include "BattleLogPanel.h"
 
 #include "Cards/CardFactory.h"
-#include "Cards/Character.h"
+
 #include "Cards/HandLayer.h"
 #include "Cards/CardView.h"
 #include "Cards/RelicLayer.h"
@@ -583,15 +583,168 @@ void BattleScene::CreateHUD()
         });
 }
 
+// 纯表现层：短促上跳、回落、淡出。新的阶段替换旧动画，不阻塞操作。
+void BattleScene::ShowPhase(
+    const std::string& first,
+    const std::string& next)
+{
+    constexpr int kPhaseTag = 61427;
+
+    // 移除上一条尚未结束的回合提示
+    if (auto* old = getChildByTag(kPhaseTag))
+    {
+        old->removeFromParent();
+    }
+
+    auto* banner = Node::create();
+
+    auto* director = Director::getInstance();
+
+    const auto visible = director->getVisibleSize();
+    const auto origin = director->getVisibleOrigin();
+
+    // 屏幕中央
+    banner->setPosition(
+        origin + Vec2(
+            visible.width * 0.5f,
+            visible.height * 0.5f));
+
+    addChild(banner, 8, kPhaseTag);
+
+    // 创建回合跳字
+    auto jump = [banner](
+        const std::string& text,
+        float delay,
+        float hold)
+        {
+            // 与敌人名称使用相同的字体和颜色
+            auto* title = ui_helper::CreateLabel(
+                text,
+                44.0f,
+                Color4B(239, 208, 137, 255));
+
+            // 黑色阴影，不使用描边
+            title->enableShadow(
+                Color4B(0, 0, 0, 220),
+                Size(2, -2),
+                2);
+
+            // 初始状态
+            title->setPosition(Vec2(0, -16));
+            title->setScale(0.78f);
+            title->setOpacity(0);
+
+            banner->addChild(title);
+
+            // 跳字动画
+            title->runAction(
+                Sequence::create(
+
+                    // 延迟出现
+                    DelayTime::create(delay),
+
+                    // 淡入、上移、放大
+                    Spawn::create(
+                        FadeIn::create(0.09f),
+
+                        EaseSineOut::create(
+                            MoveBy::create(
+                                0.14f,
+                                Vec2(0, 23))),
+
+                        EaseSineOut::create(
+                            ScaleTo::create(
+                                0.14f,
+                                1.08f)),
+
+                        nullptr),
+
+                    // 轻微回弹
+                    Spawn::create(
+                        MoveBy::create(
+                            0.10f,
+                            Vec2(0, -7)),
+
+                        ScaleTo::create(
+                            0.10f,
+                            1.0f),
+
+                        nullptr),
+
+                    // 保持显示
+                    DelayTime::create(hold),
+
+                    // 向上漂浮并淡出
+                    Spawn::create(
+                        FadeOut::create(0.18f),
+
+                        MoveBy::create(
+                            0.18f,
+                            Vec2(0, 12)),
+
+                        nullptr),
+
+                    nullptr));
+        };
+
+    // 根据提示类型调整停留时间
+    const bool opening =
+        first == "战斗开始";
+
+    const bool result =
+        first == "战斗胜利" ||
+        first == "战斗失败";
+
+    const float delay =
+        opening ? 0.20f : 0.01f;
+
+    const float hold =
+        result ? 0.94f :
+        (next.empty() ? 0.36f : 0.24f);
+
+    // 第一条提示
+    jump(first, delay, hold);
+
+    // 第二条提示
+    if (!next.empty())
+    {
+        jump(
+            next,
+            delay + hold + 0.43f,
+            0.34f);
+    }
+
+    // 动画结束后自动释放节点
+    banner->runAction(
+        Sequence::create(
+            DelayTime::create(
+                delay + hold +
+                (next.empty() ? 0.46f : 1.24f)),
+
+            RemoveSelf::create(),
+
+            nullptr));
+}
+
 void BattleScene::RefreshFromSnapshot()
 {
     if (link_) {
         CancelDrag();
         selected_card_id_ = 0;
+        const bool opening = !display_initialized_;
+        const int lastRound = snapshot_.round;
+        const auto previous = snapshot_.active_player_id;
         seen_revision_ = link_->Revision();
         snapshot_ = link_->Snapshot();
         display_initialized_ = true;
         RefreshAllViews();
+        // 联机通常只收到结算后快照；跨轮时补一次敌方提示，不在出牌时重播。
+        if (!snapshot_.IsFinished() && snapshot_.phase == BattlePhase::PlayerTurn) {
+            const std::string turn = IsMyTurn() ? "我方回合" : "队友回合";
+            if (opening) ShowPhase("战斗开始", turn);
+            else if (snapshot_.round > lastRound) ShowPhase("敌方回合", turn);
+            else if (previous != snapshot_.active_player_id) ShowPhase(turn);
+        }
         return;
     }
     CancelDrag();
@@ -626,6 +779,8 @@ void BattleScene::RefreshFromSnapshot()
         event_wait_time_ = 0.0f;
 
         RefreshAllViews();
+        if (!snapshot_.IsFinished())
+            ShowPhase("战斗开始", IsMyTurn() ? "我方回合" : "队友回合");
 
         PlayFullHandDraw();
 
@@ -1160,11 +1315,6 @@ void BattleScene::CreatePlayerView(
     view.character_id =
         player.character_id;
 
-    auto role = Character::Create(
-        player.character_id);
-
-    view.character_name = role->Name();
-
     view.home_position = position;
 
     const bool two_players =
@@ -1329,28 +1479,7 @@ void BattleScene::CreatePlayerView(
     }
 
     // ============================
-    // 3. 角色名称
-    // ============================
-
-    view.name_label =
-        ui_helper::CreateLabel(
-            "",
-            19,
-            Color4B(255, 226, 166, 255));
-
-    view.name_label->setPosition(
-        Vec2(0, 112));
-
-    view.name_label->enableShadow(
-        Color4B(0, 0, 0, 255),
-        Size(2, -2),
-        1);
-
-    view.root->addChild(
-        view.name_label,
-        3);
-
-    // ============================
+    // 3. 左上角的 HUD 已显示角色名，立绘上方留空。
     // 4. 血条背景
     // ============================
 
@@ -1389,6 +1518,10 @@ void BattleScene::CreatePlayerView(
     // ============================
     // 6. 金色血条边框
     // ============================
+
+    view.guard = BattleHUDLayer::CreateGuard(view.hp_width, view.guard_value);
+    view.guard->setPosition(Vec2(0, -143));
+    view.root->addChild(view.guard, 6);
 
     view.hp_border = DrawNode::create();
 
@@ -1455,54 +1588,11 @@ void BattleScene::UpdatePlayerView(
     const PlayerSnapshot& player)
 {
     const bool dead = player.hp <= 0;
-
-    const bool two_players =
-        snapshot_.players.size() == 2;
-
-    // 更新玩家姓名
-    std::string name =
-        view.character_name;
-
-    if (two_players)
-    {
-        name =
-            "P" +
-            std::to_string(player.id) +
-            "  " +
-            view.character_name;
-    }
-
-    if (dead)
-    {
-        name += "（阵亡）";
-    }
-
-    if (view.name_label->getString() != name)
-    {
-        view.name_label->setString(name);
-    }
-
-    // 更新护盾和中毒状态
-    std::string status;
-
-    if (player.block > 0)
-    {
-        status +=
-            "护盾 " +
-            std::to_string(player.block);
-    }
-
-    if (player.poison > 0)
-    {
-        if (!status.empty())
-        {
-            status += "    ";
-        }
-
-        status +=
-            "中毒 " +
-            std::to_string(player.poison);
-    }
+    BattleHUDLayer::RefreshGuard(view.guard, view.guard_value, dead ? 0 : player.block);
+    const std::string status = player.poison > 0
+        ? "中毒 " + std::to_string(player.poison) : "";
+    view.status_label->setTextColor(
+        Color4B(130, 255, 100, 255));
 
     if (view.status_label->getString() != status)
     {
@@ -1515,8 +1605,6 @@ void BattleScene::UpdatePlayerView(
     // 阵亡时的显示状态
     if (dead)
     {
-        view.name_label->setColor(
-            Color3B(150, 150, 150));
 
         if (view.portrait)
         {
@@ -1535,8 +1623,6 @@ void BattleScene::UpdatePlayerView(
     }
     else
     {
-        view.name_label->setColor(
-            Color3B(255, 226, 166));
 
         if (view.portrait)
         {
@@ -1641,32 +1727,11 @@ void BattleScene::UpdatePlayerHp(
     }
 
     // 根据生命比例设置血条颜色
-    Color4F hp_color;
-
-    if (hp_ratio > 0.5f)
-    {
-        hp_color = Color4F(
-            0.16f,
-            0.72f,
-            0.42f,
-            1.0f);
-    }
-    else if (hp_ratio > 0.25f)
-    {
-        hp_color = Color4F(
-            0.95f,
-            0.62f,
-            0.16f,
-            1.0f);
-    }
-    else
-    {
-        hp_color = Color4F(
-            0.90f,
-            0.18f,
-            0.18f,
-            1.0f);
-    }
+   // 有护盾时蓝色，无护盾时红色
+    const Color4F hp_color =
+        player.block > 0
+        ? Color4F(0.12f, 0.52f, 0.92f, 1.0f)
+        : Color4F(0.82f, 0.16f, 0.18f, 1.0f);
 
     view.hp_fill->clear();
 
@@ -2106,7 +2171,9 @@ void BattleScene::OnRestart()
             selected_card_id_ = 0;
             played_card_id_ = 0;
 
+            unschedule("auto_finish_battle");
             victory_effect_played_ = false;
+            result_shown_ = false;
 
             RefreshFromSnapshot();
         });
@@ -2120,6 +2187,7 @@ bool BattleScene::PumpOnline(float dt)
     if (link_->Stage() == NetStage::Failed || (awaiting_ && (reply_time_ += dt) > 15.f)) {
         CancelDrag();
         unscheduleUpdate();
+        if (auto* title = getChildByTag(61427)) title->removeFromParent();
         hud_layer_->SetAnimationBusy(true);
         hand_layer_->setVisible(false);
         auto* info = ui_helper::CreateLabel("连接中断，请重新进入大厅", 24, Color4B(255, 225, 160, 255));
@@ -2219,22 +2287,44 @@ void BattleScene::update(float dt)
     }
 
     // =====================================
-    // 6. 战斗胜利
-    // =====================================
+    // 结算只弹出一次，避免逐帧重启动画。
+    if (!result_shown_) {
+        result_shown_ = true;
+        ShowPhase(snapshot_.phase == BattlePhase::Victory ? "战斗胜利" : "战斗失败");
+    }
 
-    if (snapshot_.phase ==
-        BattlePhase::Victory)
+// =====================================
+// 6. 战斗胜利，自动进入结算
+// =====================================
+
+    if (snapshot_.phase == BattlePhase::Victory)
     {
+        continue_button_->setVisible(false);
+
         if (!victory_effect_played_)
         {
             victory_effect_played_ = true;
 
-            hint_label_->setString(
-                "战斗胜利");
+            hint_label_->setString("");
 
+            // 播放胜利粒子特效
             ui_helper::SpawnVictoryParticles(
                 this,
                 Vec2(640, 390));
+
+            // 等待胜利跳字结束，自动进入结算
+            scheduleOnce(
+                [this](float)
+                {
+                    if (finish_ &&
+                        snapshot_.phase == BattlePhase::Victory &&
+                        Director::getInstance()->getRunningScene() == this)
+                    {
+                        finish_(snapshot_);
+                    }
+                },
+                1.5f,
+                "auto_finish_battle");
         }
     }
 
@@ -2242,20 +2332,14 @@ void BattleScene::update(float dt)
     // 7. 战斗失败
     // =====================================
 
-    else if (snapshot_.phase ==
-        BattlePhase::Defeat)
+    else if (snapshot_.phase == BattlePhase::Defeat)
     {
-        hint_label_->setString(
-            "战斗失败");
-    }
+        hint_label_->setString("");
 
-    // =====================================
-    // 8. 显示继续按钮
-    // =====================================
-
-    if (finish_ && continue_button_)
-    {
-        continue_button_->setVisible(true);
+        if (finish_ && continue_button_)
+        {
+            continue_button_->setVisible(true);
+        }
     }
 }
 
@@ -3207,7 +3291,7 @@ void BattleScene::SetSoloCallbacks(
 
     continue_button_->setVisible(
         finish_ &&
-        snapshot_.IsFinished() &&
+        snapshot_.phase == BattlePhase::Defeat &&
         !IsPlayingBattleEvents());
 }
 
@@ -3705,6 +3789,7 @@ float BattleScene::PlayBattleEvent(
 
         case BattleEventType::EnemyTurnStart:
         {
+            ShowPhase("敌方回合");
             ApplyVisualEvent(event);
 
             return 0.35f;
@@ -3725,6 +3810,8 @@ float BattleScene::PlayBattleEvent(
 
         case BattleEventType::PlayerTurnStart:
         {
+            if (!has_pending_snapshot_ || !pending_snapshot_.IsFinished())
+                ShowPhase(event.source_id == local_player_id_ ? "我方回合" : "队友回合");
             // 新回合手牌和意图在最终快照提交时更新
             return 0.12f;
         }

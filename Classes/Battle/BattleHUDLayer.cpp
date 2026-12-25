@@ -2,6 +2,7 @@
 #include "UI/UIHelper.h"
 #include "DeckPile.h"
 #include "Cards/CardView.h"
+#include "Cards/Character.h"
 #include "ui/UILayout.h"
 #include <algorithm>
 
@@ -425,7 +426,7 @@ void BattleHUDLayer::CreateBackground()
         0.6f,
         darkGold);
 
-    // 回合区域分隔线
+    // 角色名称分隔线
     decoration->drawSegment(
         Vec2(182, 664),
         Vec2(182, 710),
@@ -466,37 +467,13 @@ void BattleHUDLayer::CreateBackground()
 void BattleHUDLayer::CreateLabels()
 {
     // =====================================
-    // 回合数
-    // =====================================
+    // 左侧与状态行对齐。单人居中，双人按座位分行。
+    for (auto& name : hero_names_) {
+        name = ui_helper::CreateLabel("", 21, Color4B(255, 221, 150, 255));
+        name->enableShadow(Color4B(0, 0, 0, 225), Size(1, -2), 1);
+        addChild(name, 2);
+    }
 
-    round_label_ = ui_helper::CreateLabel(
-        "第 1 回合",
-        22,
-        Color4B(255, 221, 150, 255));
-
-    round_label_->setPosition(90, 700);
-
-    round_label_->enableShadow(
-        Color4B(0, 0, 0, 230),
-        Size(2, -2),
-        2);
-
-    addChild(round_label_, 2);
-
-    // =====================================
-    // 当前行动方
-    // =====================================
-
-    turn_label_ = ui_helper::CreateLabel(
-        "准备中",
-        16,
-        Color4B(130, 238, 183, 255));
-
-    turn_label_->setPosition(90, 673);
-
-    addChild(turn_label_, 2);
-
-    // =====================================
     // 玩家状态
     // =====================================
 
@@ -645,83 +622,25 @@ void BattleHUDLayer::Refresh(
     PlayerId local_player_id)
 {
     // =====================================
-    // 回合数
-    // =====================================
-
-    round_label_->setString(
-        "第 " +
-        std::to_string(snapshot.round) +
-        " 回合");
-
-    my_turn_ =
-        snapshot.phase == BattlePhase::PlayerTurn &&
+    my_turn_ = snapshot.phase == BattlePhase::PlayerTurn &&
         snapshot.active_player_id == local_player_id;
-
-    // =====================================
-    // 当前行动方
-    // =====================================
-
-    switch (snapshot.phase)
-    {
-        case BattlePhase::Preparing:
-
-            turn_label_->setString("战斗准备");
-
-            break;
-
-        case BattlePhase::PlayerTurn:
-
-            if (my_turn_)
-            {
-                turn_label_->setString("你的回合");
-            }
-            else
-            {
-                turn_label_->setString(
-                    "玩家 " +
-                    std::to_string(snapshot.active_player_id) +
-                    " 的回合");
-            }
-
-            break;
-
-        case BattlePhase::EnemyTurn:
-
-            turn_label_->setString("敌方回合");
-
-            break;
-
-        case BattlePhase::Victory:
-
-            turn_label_->setString("战斗胜利");
-
-            break;
-
-        case BattlePhase::Defeat:
-
-            turn_label_->setString("战斗失败");
-
-            break;
+    const bool duo = snapshot.players.size() > 1;
+    for (size_t i = 0; i < hero_names_.size(); ++i) {
+        auto* name = hero_names_[i];
+        name->setVisible(i < snapshot.players.size());
+        if (i >= snapshot.players.size()) continue;
+        const auto& p = snapshot.players[i];
+        if (hero_ids_[i] != p.character_id) {
+            hero_ids_[i] = p.character_id;
+            auto role = Character::Create(p.character_id);
+            name->setString(role->Name());
+        }
+        name->setPosition(Vec2(90, duo ? 700.f - i * 26.f : 687.f));
+        name->setScale(duo ? .85f : 1.0f);
+        name->setTextColor(p.hp <= 0 ? Color4B(150, 150, 150, 255) :
+            (p.id == local_player_id ? Color4B(255, 221, 150, 255) : Color4B(174, 218, 237, 255)));
     }
 
-    if (snapshot.phase == BattlePhase::Defeat ||
-        snapshot.phase == BattlePhase::EnemyTurn)
-    {
-        turn_label_->setTextColor(
-            Color4B(255, 110, 95, 255));
-    }
-    else if (my_turn_)
-    {
-        turn_label_->setTextColor(
-            Color4B(120, 235, 170, 255));
-    }
-    else
-    {
-        turn_label_->setTextColor(
-            Color4B(255, 205, 125, 255));
-    }
-
-    // =====================================
     // 清空旧信息
     // =====================================
 
@@ -775,14 +694,6 @@ void BattleHUDLayer::Refresh(
             std::to_string(player.hp) +
             " / " +
             std::to_string(player.max_hp);
-
-        text +=
-            "        护盾  " +
-            std::to_string(player.block);
-
-        text +=
-            "        中毒  " +
-            std::to_string(player.poison);
 
         // 双人模式保留每位玩家的能量信息
         if (!singlePlayer)
@@ -1411,4 +1322,65 @@ void BattleHUDLayer::UpdateEndTurnButton()
 
     end_turn_button_->setOpacity(
         enabled ? 255 : 135);
+}
+
+// 以独立节点包住生命条，不随生命值填充比例缩放。
+Node* BattleHUDLayer::CreateGuard(float width, Label*& number)
+{
+    auto* root = Node::create();
+    auto* art = DrawNode::create();
+    root->addChild(art);
+    const float half = width * .5f;
+    const Color4F ice(.65f, .94f, 1.f, 1.f);
+    art->drawSolidRect(Vec2(-half, -9), Vec2(half, 9), Color4F(.1f, .58f, 1.f, .14f));
+    for (int i = 0; i < 4; ++i) {
+        const float x = half + 3.f + i, y = 12.f + i;
+        art->drawRect(Vec2(-x, -y), Vec2(x, y), Color4F(.14f, .65f, 1.f, .65f / (i + 1)));
+    }
+    art->drawRect(Vec2(-half - 3, -12), Vec2(half + 3, 12), ice);
+    art->drawSegment(Vec2(-half, 10), Vec2(half, 10), 1.f, Color4F(.22f, .68f, 1.f, 1.f));
+    const Vec2 center(-half + 12.0f, 0.0f);
+
+    // 护盾单独绘制在血条边框上层
+    auto* shieldArt = DrawNode::create();
+    root->addChild(shieldArt, 2);
+    auto shield = [&](float scale, const Color4F& fill) {
+        Vec2 pts[] = { { 0,19 },{ 18,13 },{ 16,-5 },{ 11,-13 },{ 0,-21 },
+                       { -11,-13 },{ -16,-5 },{ -18,13 } };
+        for (auto& v : pts) v = center + v * scale;
+        shieldArt->drawSolidPoly(pts, 8, fill);
+        };
+    shield(1.09f, Color4F(.025f, .08f, .15f, 1.f));
+    shield(1.f, ice);
+    shield(.90f, Color4F(.06f, .32f, .63f, 1.f));
+    shield(.78f, Color4F(.03f, .18f, .39f, 1.f));
+    shieldArt->drawTriangle(
+        center + Vec2(-13, 9),
+        center + Vec2(0, 14),
+        center + Vec2(13, 9),
+        ice);
+    number = ui_helper::CreateLabel("", 18, Color4B::WHITE);
+    number->setPosition(center);
+    number->enableShadow(Color4B(0, 0, 0, 255), Size(1, -1), 1);
+    root->addChild(number, 3);
+    root->setVisible(false);
+    return root;
+}
+
+void BattleHUDLayer::RefreshGuard(Node* root, Label* number, int block)
+{
+    const bool visible = block > 0;
+    const auto value = std::to_string(block);
+    const bool changed = !root->isVisible() || number->getString() != value;
+    root->setVisible(visible);
+    if (!visible || !changed) return;
+    number->setString(value);
+    const float w = number->getContentSize().width;
+    const float scale = w > 26.f ? 26.f / w : 1.f;
+    number->stopActionByTag(5172);
+    number->setScale(scale * .86f);
+    auto* pulse = Sequence::create(ScaleTo::create(.09f, scale * 1.12f),
+        ScaleTo::create(.11f, scale), nullptr);
+    pulse->setTag(5172);
+    number->runAction(pulse);
 }

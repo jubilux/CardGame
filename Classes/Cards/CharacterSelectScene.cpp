@@ -1,4 +1,4 @@
-#include "Cards/CharacterSelectScene.h"
+/*#include "Cards/CharacterSelectScene.h"
 
 #include "Cards/CardView.h"
 #include "Cards/Character.h"
@@ -443,6 +443,6 @@ CharacterSelectScene* CharacterSelectScene::CreateScene(GameSession* session) {
     }
     scene->autorelease();
     return scene;
-}
+}*/
 
 
