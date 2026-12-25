@@ -18,6 +18,10 @@ public:
 
     bool init() override;
 
+    // 血条护盾装饰，玩家和敌人共用。坐标原点为血条中心。
+    static cocos2d::Node* CreateGuard(float width, cocos2d::Label*& number);
+    static void RefreshGuard(cocos2d::Node* root, cocos2d::Label* number, int block);
+
     // 根据战斗快照刷新界面
     void Refresh(
         const BattleSnapshot& snapshot,
@@ -60,9 +64,8 @@ private:
     // 更新结束回合按钮
     void UpdateEndTurnButton();
 
-    // 回合信息
-    cocos2d::Label* round_label_ = nullptr;
-    cocos2d::Label* turn_label_ = nullptr;
+    std::array<cocos2d::Label*, 2> hero_names_{};
+    std::array<int, 2> hero_ids_{ { -1, -1 } };
 
     // 玩家状态
     std::array<cocos2d::Label*, 2> player_labels_{};

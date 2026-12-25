@@ -8,6 +8,170 @@
 
 using namespace cocos2d;
 namespace {
+    // 根据距离计算卡牌边框上的位置
+    Vec2 GetCardBorderPoint(float distance)
+    {
+        constexpr float w = 500.0f;
+        constexpr float h = 700.0f;
+        constexpr float perimeter = 2.0f * (w + h);
+
+        distance = std::fmod(distance, perimeter);
+
+        if (distance < 0)
+            distance += perimeter;
+
+        // 上边
+        if (distance < w)
+            return Vec2(distance, h);
+
+        distance -= w;
+
+        // 右边
+        if (distance < h)
+            return Vec2(w, h - distance);
+
+        distance -= h;
+
+        // 下边
+        if (distance < w)
+            return Vec2(w - distance, 0);
+
+        distance -= w;
+
+        // 左边
+        return Vec2(0, distance);
+    }
+
+    // 创建可出牌流光特效
+   // 可出牌时的淡蓝色均匀流光
+    void CreatePlayableGlow(Node* parent)
+    {
+        if (!parent)
+            return;
+
+        if (parent->getChildByName("playable_glow"))
+            return;
+
+        auto* glow = DrawNode::create();
+
+        glow->setName("playable_glow");
+
+        parent->addChild(glow, -2);
+
+        glow->schedule(
+            [glow, time = 0.0f](float dt) mutable
+            {
+                if (!glow->isVisible())
+                    return;
+
+                time += dt;
+
+                glow->clear();
+
+                constexpr float w = 500.0f;
+                constexpr float h = 700.0f;
+                constexpr float perimeter = 2400.0f;
+
+                // 整体轻微呼吸效果
+                const float pulse =
+                    0.93f + 0.07f * std::sin(time * 2.2f);
+
+                // =====================================
+                // 第一层：外围均匀淡蓝色柔光
+                // =====================================
+
+                for (int i = 0; i < 12; ++i)
+                {
+                    const float offset =
+                        1.0f + i * 2.0f;
+
+                    const float alpha =
+                        (0.30f - i * 0.023f) * pulse;
+
+                    glow->drawRect(
+                        Vec2(-offset, -offset),
+                        Vec2(w + offset, h + offset),
+                        Color4F(
+                            0.45f,
+                            0.80f,
+                            1.00f,
+                            alpha));
+                }
+
+                // =====================================
+                // 第二层：均匀流转的冰蓝色光芒
+                // =====================================
+
+                constexpr int segments = 120;
+
+                constexpr float step =
+                    perimeter / segments;
+
+                for (int i = 0; i < segments; ++i)
+                {
+                    const float distance = i * step;
+
+                    const Vec2 p1 =
+                        GetCardBorderPoint(distance);
+
+                    const Vec2 p2 =
+                        GetCardBorderPoint(distance + step);
+
+                    // 只改变亮度，不改变光芒宽度
+                    const float brightness =
+                        0.85f +
+                        0.15f * std::sin(
+                            distance / perimeter *
+                            12.56637f -
+                            time * 2.5f);
+
+                    // 外层淡蓝色柔光
+                    glow->drawSegment(
+                        p1,
+                        p2,
+                        17.0f,
+                        Color4F(
+                            0.38f,
+                            0.74f,
+                            1.00f,
+                            0.09f * brightness));
+
+                    // 中层冰蓝色光晕
+                    glow->drawSegment(
+                        p1,
+                        p2,
+                        10.0f,
+                        Color4F(
+                            0.48f,
+                            0.83f,
+                            1.00f,
+                            0.20f * brightness));
+
+                    // 内层浅蓝色亮边
+                    glow->drawSegment(
+                        p1,
+                        p2,
+                        5.0f,
+                        Color4F(
+                            0.65f,
+                            0.90f,
+                            1.00f,
+                            0.45f * brightness));
+
+                    // 最内层冰白色高光
+                    glow->drawSegment(
+                        p1,
+                        p2,
+                        2.0f,
+                        Color4F(
+                            0.85f,
+                            0.96f,
+                            1.00f,
+                            0.65f * brightness));
+                }
+            },
+            "playable_glow_animation");
+    }
 constexpr float kPreviewBottom = 18;
 constexpr float kMaxAngle = 12;
 constexpr float kThreshold = 10;
@@ -178,6 +342,29 @@ void HandLayer::Layout(bool instant) {
         else if (id == hover_) state = F::Hover;
         v->ApplyVisualState(state, expand, turn_ && energy_ >= s.cost, turn_ && energy_ < s.cost,
                             rest_scale, snap || drag);
+        // 能量足够时显示流转光效
+        const bool canPlay =
+            turn_ &&
+            energy_ >= s.cost &&
+            !drag &&
+            !drawing_ &&
+            !pending_;
+
+        // 首次创建流光节点
+        if (canPlay)
+        {
+            CreatePlayableGlow(v->visual_root_);
+        }
+
+        // 根据当前能量控制流光
+        auto* playableGlow =
+            v->visual_root_->getChildByName(
+                "playable_glow");
+
+        if (playableGlow)
+        {
+            playableGlow->setVisible(canPlay);
+        }
         v->setLocalZOrder(id == focus ? count+1 : i);
         float x = first + i*step;
         const float u = count == 1 ? 0.f : 2.f*i/(count-1) - 1;
@@ -353,6 +540,18 @@ float HandLayer::PlayDrawAnimation(const std::vector<CardInstanceId>& ids) {
         }
     }
     drawing_ = true;
+    // 抽牌动画期间隐藏流光
+    for (auto& slot : slots_)
+    {
+        auto* glow =
+            slot.view->visual_root_->getChildByName(
+                "playable_glow");
+
+        if (glow)
+        {
+            glow->setVisible(false);
+        }
+    }
     auto animate = [motions, origin, width, collect, rest_scale, base_scale, rest_outer_scale](float t) {
         float r = std::clamp((t - collect) / kReturn, 0.f, 1.f);
         r = r * r * (3 - 2 * r);
