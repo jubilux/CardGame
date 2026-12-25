@@ -1,15 +1,15 @@
 #include "Adventure/MapScene.h"
 
-#include <array>
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <algorithm>
-#include <cmath>
 
 #include "Adventure/AdventureManager.h"
+#include "Adventure/AdventureSceneCommon.h"
 #include "Adventure/EnemyFactory.h"
 #include "Cards/Character.h"
 #include "UI/UIHelper.h"
@@ -20,8 +20,6 @@ USING_NS_CC;
 namespace {
 
 constexpr float kHeaderHeight = 76.0f;
-constexpr float kNodeCardWidth = 152.0f;
-constexpr float kNodeCardHeight = 76.0f;
 constexpr int kOpenPulseTag = 401;
 constexpr const char* kNodeClickSfxPath = "ui/button/click.ogg";
 
@@ -32,31 +30,47 @@ struct ElitePreview {
     std::string rules;
 };
 
-ElitePreview PreviewElite(const MapNode& node)
+ElitePreview PreviewElite(const MapNode& node, Difficulty difficulty)
 {
     std::ostringstream rules;
     const int kind = node.enemy_kinds.empty() ? 0 : node.enemy_kinds.front();
     const auto name = enemy_factory::DisplayName(kind);
+    const auto& prof = difficulty_config::GetProfile(difficulty);
+    const auto& elite = prof.elite;
     if (kind == MirrorKnightEnemy::kKind)
     {
-        rules << "偶数轮获得 " << MirrorKnightEnemy::kShell
-              << " 点镜甲，每次击中护盾反伤 " << MirrorKnightEnemy::kReflect
-              << " 点。\n击破护盾可取消 " << MirrorKnightEnemy::kCounter
+        const int shell = difficulty_config::ScalePercent(
+            MirrorKnightEnemy::kShell, elite.block_percent);
+        const int reflect = difficulty_config::ScalePercent(
+            MirrorKnightEnemy::kReflect, elite.damage_percent);
+        const int counter = difficulty_config::ScalePercent(
+            MirrorKnightEnemy::kCounter, elite.damage_percent);
+        rules << "偶数轮获得 " << shell
+              << " 点镜甲，每次击中护盾反伤 " << reflect
+              << " 点。\n击破护盾可取消 " << counter
               << " 点反击。毒伤不触发反伤。";
         return {name, "破盾止反击", rules.str()};
     }
     if (kind == TidePriestEnemy::kKind)
     {
+        const int dbl = difficulty_config::ScalePercent(
+            TidePriestEnemy::kDouble, elite.damage_percent);
+        const int sgl = difficulty_config::ScalePercent(
+            TidePriestEnemy::kSingle, elite.damage_percent);
         rules << "每 " << TidePriestEnemy::kPeriod << " 轮献祭幼体。两只造成 "
-              << TidePriestEnemy::kDouble << " 点，一只 " << TidePriestEnemy::kSingle
+              << dbl << " 点，一只 " << sgl
               << " 点。\n清空幼体可阻止献祭。先杀祭司，幼体仍会攻击。";
         return {name, "阻止献祭", rules.str()};
     }
     if (kind != LurkerEnemy::kKind) {
         return {name, "精英战", "请留意敌人的行动意图。"};
     }
-    rules << "偶数轮重击 " << LurkerEnemy::kCrush
-          << " 点，当轮直伤达 " << LurkerEnemy::kBreakDamage
+    const int crush = difficulty_config::ScalePercent(
+        LurkerEnemy::kCrush, elite.damage_percent);
+    const int brk = difficulty_config::ScalePercent(
+        LurkerEnemy::kBreakDamage, prof.elite_interrupt_percent);
+    rules << "偶数轮重击 " << crush
+          << " 点，当轮直伤达 " << brk
           << " 点可打断。\n护盾吸收与回合毒伤不计。";
     return {name, "打断重击", rules.str()};
 }
@@ -382,32 +396,67 @@ void DrawMapRoute(
     }
 }
 
-const char* NodeTypeTag(NodeType type) {
-  switch (type) {
-    case NodeType::Start:
-      return "[起点]";
-    case NodeType::Battle:
-      return "[战斗]";
-    case NodeType::Camp:
-      return "[营地]";
-    case NodeType::Boss:
-      return "[首领]";
-  }
-  return "[节点]";
+void DrawEventSymbol(DrawNode* draw, const Color4F& color) {
+  // 秘境菱形符文 + 中心亮点，直观区分问号随机奇遇节点。
+  const Vec2 diamond[4] = {{0.0f, 15.0f}, {12.0f, 0.0f}, {0.0f, -15.0f}, {-12.0f, 0.0f}};
+  draw->drawPoly(diamond, 4, true, color);
+  draw->drawSegment(Vec2(0.0f, 7.0f), Vec2(0.0f, -2.0f), 1.8f, color);
+  draw->drawSolidCircle(Vec2(0.0f, -7.5f), 2.3f, 0.0f, 12, color);
 }
 
-cocos2d::Color4F NodeAccentByType(NodeType type) {
-  switch (type) {
-    case NodeType::Start:
-      return cocos2d::Color4F(0.38f, 0.48f, 0.62f, 1.0f);
-    case NodeType::Battle:
-      return cocos2d::Color4F(0.24f, 0.50f, 0.88f, 1.0f);
-    case NodeType::Camp:
-      return cocos2d::Color4F(0.08f, 0.72f, 0.48f, 1.0f);
-    case NodeType::Boss:
-      return cocos2d::Color4F(0.86f, 0.16f, 0.30f, 1.0f);
+std::vector<Vec2> ComputeNodePositions(
+    const MapManager& route,
+    const cocos2d::Size& visible_size,
+    const cocos2d::Vec2& origin) {
+  const auto& nodes = route.AllNodes();
+  const float w = visible_size.width;
+  const float h = visible_size.height;
+  auto pos = [origin, w, h](float x, float y) {
+    return origin + Vec2(w * x, h * y);
+  };
+
+  // 经典 8 节点图沿用精调海图坐标，程序化随机图按 (layer, lane) 动态居中排布。
+  if (route.Mode() == MapMode::Classic && nodes.size() == 8) {
+    return {
+        pos(0.105f, 0.465f),
+        pos(0.265f, 0.680f),
+        pos(0.265f, 0.265f),
+        pos(0.420f, 0.465f),
+        pos(0.575f, 0.505f),
+        pos(0.745f, 0.700f),
+        pos(0.745f, 0.280f),
+        pos(0.905f, 0.490f),
+    };
   }
-  return cocos2d::Color4F(0.45f, 0.50f, 0.58f, 1.0f);
+
+  int max_layer = 0;
+  for (const auto& node : nodes) {
+    max_layer = std::max(max_layer, node.layer);
+  }
+  std::vector<int> layer_sizes(static_cast<std::size_t>(max_layer + 1), 0);
+  for (const auto& node : nodes) {
+    ++layer_sizes[static_cast<std::size_t>(node.layer)];
+  }
+
+  std::vector<Vec2> result(nodes.size());
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    const auto& node = nodes[i];
+    const float tx = (max_layer == 0)
+                         ? 0.5f
+                         : static_cast<float>(node.layer) /
+                               static_cast<float>(max_layer);
+    const float nx = 0.105f + (0.900f - 0.105f) * tx;
+    const int count = layer_sizes[static_cast<std::size_t>(node.layer)];
+    float ny = 0.485f;
+    if (count == 2) {
+      ny = (node.lane == 0) ? 0.675f : 0.285f;
+    } else if (count >= 3) {
+      const float step = 0.440f / static_cast<float>(count - 1);
+      ny = 0.705f - static_cast<float>(node.lane) * step;
+    }
+    result[i] = pos(nx, ny);
+  }
+  return result;
 }
 
 }  // namespace
@@ -427,6 +476,10 @@ MapSceneData MapScene::BuildDataFromAdventure(
   data.deck_size = adventure.Hero().deck.size();
   data.relic_count = adventure.Hero().relics.size();
   data.seed = adventure.Seed();
+  data.difficulty = adventure.DifficultyLevel();
+  data.camp_heal_amount = adventure.CampHealAmount();
+  data.difficulty_name =
+      difficulty_config::GetProfile(data.difficulty).name;
   try {
     const auto role = Character::Create(adventure.Hero().character_id);
     if (role && role->Name() != nullptr) {
@@ -468,82 +521,15 @@ bool MapScene::InitWithData(
     const auto origin =
         Director::getInstance()->getVisibleOrigin();
 
-    // =====================================
-    // 1. 默认背景
-    // =====================================
-
-    auto fallback = LayerColor::create(
+    adventure_ui::AddCoverBackground(
+        this,
+        visibleSize,
+        origin,
+        "res/backgrounds/map_harbor.png",
         Color4B(10, 22, 36, 255),
-        visibleSize.width,
-        visibleSize.height);
+        Color4B(3, 10, 22, 42));
 
-    fallback->setPosition(origin);
-
-    addChild(fallback, -20);
-
-    // =====================================
-    // 2. 雾港地图背景
-    // =====================================
-
-    const std::string path =
-        "res/backgrounds/map_harbor.png";
-
-    if (FileUtils::getInstance()->isFileExist(path))
-    {
-        auto background = Sprite::create(path);
-
-        if (background)
-        {
-            const auto size =
-                background->getContentSize();
-
-            if (size.width > 0 &&
-                size.height > 0)
-            {
-                const float scaleX =
-                    visibleSize.width / size.width;
-
-                const float scaleY =
-                    visibleSize.height / size.height;
-
-                const float scale =
-                    std::max(scaleX, scaleY);
-
-                background->setScale(scale);
-
-                background->setPosition(
-                    origin + Vec2(
-                        visibleSize.width * 0.5f,
-                        visibleSize.height * 0.5f));
-
-                addChild(background, -15);
-            }
-        }
-    }
-    else
-    {
-        CCLOG(
-            "Map background missing: %s",
-            path.c_str());
-    }
-
-    // =====================================
-    // 3. 轻微压暗背景
-    // =====================================
-
-    auto mask = LayerColor::create(
-        Color4B(3, 10, 22, 42),
-        visibleSize.width,
-        visibleSize.height);
-
-    mask->setPosition(origin);
-
-    addChild(mask, -10);
-
-    // =====================================
-    // 4. 底部渐变阴影
-    // =====================================
-
+    // 底部渐变阴影
     auto bottomShadow = LayerGradient::create(
         Color4B(3, 8, 18, 0),
         Color4B(3, 8, 18, 225),
@@ -598,6 +584,8 @@ void MapScene::BuildHeaderBar(const cocos2d::Size& visible_size,
 
   std::ostringstream stats;
   stats << (data_.hero_name.empty() ? "冒险者" : data_.hero_name)
+        << "   |   难度 "
+        << (data_.difficulty_name.empty() ? "试玩" : data_.difficulty_name)
         << "   |   生命 " << data_.hp << "/" << data_.max_hp
         << "   |   牌组 " << data_.deck_size << " 张"
         << "   |   遗物 " << data_.relic_count << " 件"
@@ -661,30 +649,11 @@ void MapScene::BuildMapBoard(
     }
 
     // =====================================
-    // 1. 地图节点位置
+    // 1. 地图节点位置（经典 8 节点海图 / 随机图动态排布）
     // =====================================
 
-    const float w = visible_size.width;
-    const float h = visible_size.height;
-
-    auto pos =
-        [origin, w, h](float x, float y)
-        {
-            return origin + Vec2(w * x, h * y);
-        };
-
-    // 根据雾港地图背景重新安排位置
-    const std::array<Vec2, 8> positions =
-    {
-        pos(0.105f, 0.465f),  // 雾港码头
-        pos(0.265f, 0.680f),  // 盐雾矿坑
-        pos(0.265f, 0.265f),  // 古旧钟楼
-        pos(0.420f, 0.465f),  // 潮汐港湾
-        pos(0.575f, 0.505f),  // 灯塔营地
-        pos(0.745f, 0.700f),  // 废弃仓库
-        pos(0.745f, 0.280f),  // 守望哨站
-        pos(0.905f, 0.490f)   // 断钟尖塔
-    };
+    const auto positions =
+        ComputeNodePositions(*data_.route, visible_size, origin);
 
     const auto& nodes =
         data_.route->AllNodes();
@@ -758,6 +727,9 @@ void MapScene::BuildMapBoard(
         const bool camp =
             node.type == NodeType::Camp;
 
+        const bool is_event =
+            node.type == NodeType::Event;
+
         const float radius =
             boss ? 44.0f : 33.0f;
 
@@ -800,6 +772,13 @@ void MapScene::BuildMapBoard(
                 Color4F(1.0f, 0.55f, 0.16f, 1);
         }
 
+        if (is_event)
+        {
+            border = Color4F(0.64f, 0.48f, 0.90f, 1.0f);
+            fill = Color4F(0.11f, 0.06f, 0.18f, 0.96f);
+            symbol = Color4F(0.84f, 0.68f, 1.0f, 1.0f);
+        }
+
         if (current)
         {
             border =
@@ -819,7 +798,7 @@ void MapScene::BuildMapBoard(
             fill =
                 Color4F(0.025f, 0.17f, 0.16f, 0.98f);
 
-            if (!camp && !boss)
+            if (!camp && !boss && !is_event)
             {
                 symbol =
                     Color4F(0.78f, 1.0f, 0.94f, 1);
@@ -966,6 +945,12 @@ void MapScene::BuildMapBoard(
 
                 break;
 
+            case NodeType::Event:
+
+                DrawEventSymbol(icon, symbol);
+
+                break;
+
             case NodeType::Boss:
 
                 DrawBossSymbol(icon, symbol);
@@ -1082,17 +1067,23 @@ void MapScene::BuildMapBoard(
 
         holder->addChild(name, 2);
 
-        if (node.elite || (open && node.id == 5))
+        const bool is_wraith_lane =
+            open && node.type == NodeType::Battle && !node.elite &&
+            node.enemy_kinds.size() == 1 &&
+            node.enemy_kinds[0] == WraithEnemy::kKind;
+        if (node.elite || is_wraith_lane || (open && is_event))
         {
-            std::string summary = "幽影 · 常规选牌";
+            std::string summary = is_event ? "未知奇遇 · 抉择" : "幽影 · 常规选牌";
             if (node.elite)
             {
-                const auto preview = PreviewElite(node);
+                const auto preview = PreviewElite(node, data_.difficulty);
                 summary = preview.name + " · " + preview.hint;
             }
-            auto hint = ui_helper::CreateLabel(
-                summary, 15,
-                node.elite ? Color4B(255, 211, 135, 255) : Color4B(184, 246, 231, 255));
+            const Color4B hint_color =
+                node.elite ? Color4B(255, 211, 135, 255)
+                           : (is_event ? Color4B(220, 190, 255, 255)
+                                       : Color4B(184, 246, 231, 255));
+            auto hint = ui_helper::CreateLabel(summary, 15, hint_color);
             hint->enableOutline(Color4B(10, 21, 31, 255), 2);
             hint->setPosition(0, nameY - 29);
             holder->addChild(hint, 2);
@@ -1140,10 +1131,12 @@ void MapScene::BuildMapBoard(
 
                     if (data_.route->NodeAt(targetId).elite && callbacks_.on_enter_node)
                     {
-                        const auto preview = PreviewElite(data_.route->NodeAt(targetId));
+                        const auto preview =
+                            PreviewElite(data_.route->NodeAt(targetId), data_.difficulty);
                         std::ostringstream briefing;
-                        briefing << preview.rules << "\n胜利后额外回复 "
-                                 << AdventureManager::kRestHeal << " 点生命或领取遗物。";
+                        briefing << preview.rules
+                                 << "\n胜利后可领取 1 瓶药水，并额外回复 "
+                                 << data_.camp_heal_amount << " 点生命或领取遗物。";
                         ui_helper::ShowConfirmDialog(this, "挑战精英 · " + preview.name,
                             briefing.str(), [enter = callbacks_.on_enter_node, targetId]() {
                                 enter(targetId);
@@ -1193,13 +1186,13 @@ void MapScene::BuildLegendBar(
     auto background = DrawNode::create();
 
     background->drawSolidRect(
-        Vec2(centerX - 320, y - 20),
-        Vec2(centerX + 320, y + 20),
+        Vec2(centerX - 380, y - 20),
+        Vec2(centerX + 380, y + 20),
         Color4F(0.02f, 0.04f, 0.07f, 0.78f));
 
     background->drawSegment(
-        Vec2(centerX - 300, y + 20),
-        Vec2(centerX + 300, y + 20),
+        Vec2(centerX - 360, y + 20),
+        Vec2(centerX + 360, y + 20),
         0.7f,
         Color4F(0.72f, 0.57f, 0.30f, 0.80f));
 
@@ -1237,22 +1230,27 @@ void MapScene::BuildLegendBar(
         };
 
     makeLegend(
-        centerX - 255,
+        centerX - 325,
         "当前位置",
         Color4F(1.0f, 0.79f, 0.32f, 1.0f));
 
     makeLegend(
-        centerX - 115,
+        centerX - 195,
         "可前往",
         Color4F(0.32f, 1.0f, 0.78f, 1.0f));
 
     makeLegend(
-        centerX + 15,
+        centerX - 80,
+        "随机奇遇",
+        Color4F(0.76f, 0.56f, 0.96f, 1.0f));
+
+    makeLegend(
+        centerX + 55,
         "不可抵达",
         Color4F(0.46f, 0.51f, 0.55f, 1.0f));
 
     makeLegend(
-        centerX + 155,
+        centerX + 190,
         "首领区域",
         Color4F(0.90f, 0.28f, 0.20f, 1.0f));
 }

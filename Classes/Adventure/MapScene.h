@@ -20,6 +20,9 @@ struct MapSceneData {
   std::size_t relic_count = 0;
   unsigned seed = 0;
   std::string hero_name;
+  std::string difficulty_name;
+  Difficulty difficulty = Difficulty::Trial;
+  int camp_heal_amount = 12;
 };
 
 // 分支地图界面交互回调集合。

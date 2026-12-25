@@ -17,7 +17,6 @@ constexpr float kCardHeight = 218.0f;
 // 敌人头顶意图区域
 constexpr float kIntentWidth = 186.0f;
 constexpr float kIntentHeight = 46.0f;
-constexpr int kTargetPulseTag = 301;
 constexpr int kEnragePulseTag = 302;
 constexpr const char* kClickSfxPath = "ui/button/click.ogg";
 
@@ -818,6 +817,15 @@ bool EnemyView::InitWithSnapshot(
     if (sprite != nullptr)
     {
         const auto size = sprite->getContentSize();
+        if (size.width <= 0.0f || size.height <= 0.0f)
+        {
+            sprite = nullptr;
+        }
+    }
+
+    if (sprite != nullptr)
+    {
+        const auto size = sprite->getContentSize();
 
         float displayWidth = width;
         float displayHeight = height;
@@ -1133,6 +1141,9 @@ void EnemyView::RebuildVisuals(
             motion_node_->setOpacity(255);
             motion_node_->setScale(1.0f);
 
+            hp_draw_->setVisible(true);
+            hp_label_->setVisible(true);
+            name_label_->setVisible(true);
             setVisible(true);
         }
 
@@ -1366,102 +1377,35 @@ void EnemyView::CreateStatusIcons()
 {
     using namespace cocos2d;
 
-    const float centerX =
-        getContentSize().width * 0.5f;
-
+    const float centerX = getContentSize().width * 0.5f;
     status_root_ = Node::create();
-
-    status_root_->setPosition(
-        Vec2(centerX, -46.0f));
-
+    status_root_->setPosition(Vec2(centerX, -46.0f));
     addChild(status_root_, 5);
 
-    // =====================================
-    // 护盾状态
-    // =====================================
+    auto buildStatus = [this](Node*& out_root, Label*& out_label,
+                              const Color4F& base_color,
+                              const Color4B& text_color,
+                              void (*draw_icon)(DrawNode*, Vec2, float)) {
+        out_root = Node::create();
+        status_root_->addChild(out_root);
 
-    block_root_ = Node::create();
+        auto* draw = DrawNode::create();
+        draw->drawSolidCircle(Vec2(-10, 0), 12, 0, 32, base_color);
+        draw_icon(draw, Vec2(-10, 0), 0.78f);
+        out_root->addChild(draw);
 
-    status_root_->addChild(block_root_);
+        out_label = ui_helper::CreateLabel("0", 17.0f, text_color);
+        out_label->setAnchorPoint(Vec2(0, 0.5f));
+        out_label->setPosition(5, 0);
+        out_label->enableShadow(Color4B(0, 0, 0, 255), Size(1, -1), 1);
+        out_root->addChild(out_label);
+        out_root->setVisible(false);
+    };
 
-    auto blockDraw = DrawNode::create();
-
-    // 深色底座
-    blockDraw->drawSolidCircle(
-        Vec2(-10, 0),
-        12,
-        0,
-        32,
-        Color4F(0.03f, 0.08f, 0.15f, 0.85f));
-
-    DrawShieldIcon(
-        blockDraw,
-        Vec2(-10, 0),
-        0.78f);
-
-    block_root_->addChild(blockDraw);
-
-    block_label_ = ui_helper::CreateLabel(
-        "0",
-        17.0f,
-        Color4B(145, 215, 255, 255));
-
-    block_label_->setAnchorPoint(
-        Vec2(0, 0.5f));
-
-    block_label_->setPosition(5, 0);
-
-    block_label_->enableShadow(
-        Color4B(0, 0, 0, 255),
-        Size(1, -1),
-        1);
-
-    block_root_->addChild(block_label_);
-
-    block_root_->setVisible(false);
-
-    // =====================================
-    // 中毒状态
-    // =====================================
-
-    poison_root_ = Node::create();
-
-    status_root_->addChild(poison_root_);
-
-    auto poisonDraw = DrawNode::create();
-
-    poisonDraw->drawSolidCircle(
-        Vec2(-10, 0),
-        12,
-        0,
-        32,
-        Color4F(0.04f, 0.12f, 0.03f, 0.85f));
-
-    DrawPoisonIcon(
-        poisonDraw,
-        Vec2(-10, 0),
-        0.78f);
-
-    poison_root_->addChild(poisonDraw);
-
-    poison_label_ = ui_helper::CreateLabel(
-        "0",
-        17.0f,
-        Color4B(145, 255, 105, 255));
-
-    poison_label_->setAnchorPoint(
-        Vec2(0, 0.5f));
-
-    poison_label_->setPosition(5, 0);
-
-    poison_label_->enableShadow(
-        Color4B(0, 0, 0, 255),
-        Size(1, -1),
-        1);
-
-    poison_root_->addChild(poison_label_);
-
-    poison_root_->setVisible(false);
+    buildStatus(block_root_, block_label_, Color4F(0.03f, 0.08f, 0.15f, 0.85f),
+                Color4B(145, 215, 255, 255), DrawShieldIcon);
+    buildStatus(poison_root_, poison_label_, Color4F(0.04f, 0.12f, 0.03f, 0.85f),
+                Color4B(145, 255, 105, 255), DrawPoisonIcon);
 }
 
 // =========================================

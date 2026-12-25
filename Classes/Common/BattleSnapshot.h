@@ -50,6 +50,7 @@ struct PlayerSnapshot:Vitals
 	int character_id = 0, energy = 0, draw_count = 0, discard_count = 0;
 	std::vector<CardSnapshot> hand;
 	std::vector<RelicId> relics;
+	PotionSlots potions{};
 };
 struct EnemySnapshot :Vitals
 {
