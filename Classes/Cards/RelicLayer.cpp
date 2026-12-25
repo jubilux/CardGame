@@ -67,7 +67,8 @@ void RelicLayer::Refresh(const std::vector<RelicId>& relic_ids) {
     for (auto id : displayed_) {
         if (id < 1 || id > Relic::MaxRelicId() || id > 4) continue;
         const int cell = id - 1;
-        auto* icon = Sprite::createWithTexture(texture, Rect(48.f*(cell%2),48.f*(cell/2),48,48));
+        const Rect pixels(48.f * (cell % 2), 48.f * (cell / 2), 48, 48);
+        auto* icon = Sprite::createWithTexture(texture, CC_RECT_PIXELS_TO_POINTS(pixels));
         auto* tip = MakeTip(id);
         if (!icon || !tip) continue;
         auto* slot = Node::create();
@@ -75,6 +76,7 @@ void RelicLayer::Refresh(const std::vector<RelicId>& relic_ids) {
         slot->setPositionX(index++ * kStep);
         addChild(slot);
         icon->setPosition(26,27.5f);
+        icon->setScale(Director::getInstance()->getContentScaleFactor());
         slot->addChild(icon);
         slot->addChild(tip);
     }
