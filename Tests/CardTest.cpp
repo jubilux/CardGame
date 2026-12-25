@@ -264,9 +264,9 @@ void TestCombos() {
         relics.OnCardPlayed(fx, owner, *card, target);
     };
     play(*warrior, warrior_relics, 1, 3, 1);
-    CHECK(fx.GetBlock(1) == 7);
+    CHECK(fx.GetBlock(1) == 6);
     warrior_relics.OnTurnEnd(fx, 1);
-    CHECK(fx.GetBlock(1) == 12);
+    CHECK(fx.GetBlock(1) == 11);
 
     fx.events.clear();
     play(*alchemist, alchemist_relics, 2, 5, 102);

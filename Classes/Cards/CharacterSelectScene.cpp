@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -155,7 +156,7 @@ private:
     enum Action { None, Back, Deck, Warrior, Alchemist, Start, Close };
     struct Control { Node* node; Rect bounds; };
     GameSession* session_ = nullptr; // The session owns navigation and outlives this scene.
-    std::array<Control,Close+1> controls{};
+    std::array<Control,Start+1> controls{};
     std::array<std::unique_ptr<Character>,2> heroes;
     Node* profiles[2]{};
     Sprite* art[2]{};
@@ -204,10 +205,15 @@ void Selection::Profile(int index) {
         page->addChild(line);
     }
     Text(page,index ? "淬毒" : "坚守",{90,391},29,accents[index],true,true)->setAdditionalKerning(3);
-    Text(page,index ? "打出施毒牌时，" : "打出防御牌时，额外获得 2 点护盾。",
-         {90,351},18,ivory,true)->setAdditionalKerning(1);
-    Text(page,index ? "对同一目标额外施加 1 层中毒。" : "新回合开始时，最多保留 5 点护盾。",
-         {90,321},18,ivory,true)->setAdditionalKerning(1);
+    std::string description = hero->PassiveDescription();
+    constexpr std::string_view fullStop = "。";
+    const auto firstStop = description.find(fullStop);
+    if (firstStop != std::string::npos && firstStop + fullStop.size() < description.size()) {
+        description.insert(firstStop + fullStop.size(), "\n");
+    }
+    auto* passive = Text(page,description,{90,336},18,ivory,true);
+    passive->setMaxLineWidth(378);
+    passive->setLineSpacing(3);
     page->setOpacity(index ? 0 : 255);
 }
 
@@ -343,11 +349,11 @@ void Selection::ShowDeck() {
         modal->addChild(card,1);
         Text(modal,"×"+std::to_string(stacks[i].second),{x,210},20);
     }
-    auto* close = Button(Close,{640,149},{148,46},modal);
-    auto* border = Ink(close);
-    Plate(border,74,23,5,{171,145,103});
-    Plate(border,73,22,4,{52,51,50});
-    Text(close,"关闭",Vec2::ZERO,20);
+    auto* close = ui_helper::CreateButton("关闭",{148,46},[this] { Activate(Close); });
+    if (close) {
+        close->setPosition({640,149});
+        modal->addChild(close);
+    }
 }
 
 void Selection::Activate(Action action) {
@@ -360,10 +366,8 @@ void Selection::Activate(Action action) {
     }
     hover = press = None;
     if (action==Close && modal) {
-        controls[Close] = {};
         modal->removeFromParent();
         modal = nullptr;
-        ui_helper::PlaySfx("ui/confirm/cancel.ogg");
     } else if (action==Deck) {
         ui_helper::PlaySfx("ui/confirm/open.ogg");
         ShowDeck();
@@ -378,7 +382,7 @@ void Selection::Activate(Action action) {
 }
 
 Selection::Action Selection::Hit(Vec2 point) const {
-    if (modal) return controls[Close].bounds.containsPoint(point) ? Close : None;
+    if (modal) return None;
     for (Action action : {Back,Deck,Warrior,Alchemist,Start})
         if (controls[action].bounds.containsPoint(point)) return action;
     return None;
@@ -389,7 +393,7 @@ void Selection::Feedback() {
         highlights[i]->setVisible(i==selected);
         faces[i]->setColor(i==selected || hover==Warrior+i ? Color3B::WHITE : Color3B(175,175,175));
     }
-    for (int i=Back;i<=Close;++i) {
+    for (int i=Back;i<=Start;++i) {
         auto* node = controls[i].node;
         if (!node) continue;
         node->setScale(press==i ? .97f : hover==i ? 1.04f : 1.f);
@@ -407,6 +411,7 @@ void Selection::Bind() {
     auto* touch = EventListenerTouchOneByOne::create();
     touch->setSwallowTouches(true);
     touch->onTouchBegan = [this](Touch* t,Event*) {
+        if (modal) return true; // The common close button receives touches first.
         if (leaving || press!=None) return false;
         press = Hit(t->getLocation());
         Feedback();
