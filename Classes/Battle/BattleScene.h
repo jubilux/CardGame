@@ -7,6 +7,8 @@
 #include "BattleManager.h"
 
 #include <vector>
+#include <memory>
+class NetworkBattleSync;
 #include <functional>
 #include <string>
 #include <deque>
@@ -20,6 +22,7 @@ class RelicLayer;
 class BattleScene : public cocos2d::Scene
 {
 public:
+    static BattleScene* CreateOnline(std::shared_ptr<NetworkBattleSync> link);
     static BattleScene* CreateScene();
     static BattleScene* CreateScene(const BattleSetup& setup);
 
@@ -143,6 +146,11 @@ private:
 
     BattleSetup setup_;
     BattleManager battle_;
+    std::shared_ptr<NetworkBattleSync> link_;
+    unsigned seen_revision_ = 0;
+    bool awaiting_ = false;
+    float reply_time_ = 0;
+    bool PumpOnline(float dt);
     BattleSnapshot snapshot_;
 
     // =====================================

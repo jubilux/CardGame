@@ -1,4 +1,5 @@
 #include "BattleScene.h"
+#include "Network/NetworkBattleSync.h"
 
 #include "BattleHUDLayer.h"
 #include "BattleLogPanel.h"
@@ -248,9 +249,23 @@ BattleScene* BattleScene::CreateScene(const BattleSetup& setup)
     return nullptr;
 }
 
+BattleScene* BattleScene::CreateOnline(std::shared_ptr<NetworkBattleSync> link)
+{
+    if (!link || !link->Revision() || link->Snapshot().players.size() != 2) return nullptr;
+    auto* page = new (std::nothrow) BattleScene();
+    if (!page) return nullptr;
+    page->link_ = std::move(link);
+    page->local_player_id_ = page->link_->LocalPlayerId();
+    BattleSetup setup;
+    setup.mode = GameMode::Cooperative;
+    if (!page->InitWithSetup(setup)) { delete page; return nullptr; }
+    page->autorelease();
+    return page;
+}
+
 bool BattleScene::InitWithSetup(const BattleSetup& setup)
 {
-    if (!Scene::init() || !battle_.StartBattle(setup).IsOk()) return false;
+    if (!Scene::init() || (!link_ && !battle_.StartBattle(setup).IsOk())) return false;
     setup_ = setup;
 
     CreateBackground();
@@ -570,6 +585,15 @@ void BattleScene::CreateHUD()
 
 void BattleScene::RefreshFromSnapshot()
 {
+    if (link_) {
+        CancelDrag();
+        selected_card_id_ = 0;
+        seen_revision_ = link_->Revision();
+        snapshot_ = link_->Snapshot();
+        display_initialized_ = true;
+        RefreshAllViews();
+        return;
+    }
     CancelDrag();
 
     selected_card_id_ = 0;
@@ -711,7 +735,7 @@ void BattleScene::RefreshFromSnapshot()
 
 void BattleScene::RefreshAllViews()
 {
-    if (snapshot_.active_player_id > 0)
+    if (!link_ && snapshot_.active_player_id > 0)
     {
         local_player_id_ =
             snapshot_.active_player_id;
@@ -1861,6 +1885,15 @@ bool BattleScene::SubmitCard(EntityId target_id)
 {
     if (played_card_id_ || !IsValidTarget(target_id)) return false;
     const auto id = selected_card_id_;
+    if (link_) {
+        // 不在拖拽回调内销毁卡牌，下一帧收到权威快照后才确认出牌。
+        link_->SubmitAction(id, target_id, false);
+        awaiting_ = true;
+        reply_time_ = 0;
+        played_card_id_ = id;
+        selected_card_id_ = 0;
+        return true;
+    }
     const auto result = battle_.SubmitPlayCard({ local_player_id_, id, target_id, 0 });
     if (!result.IsOk())
     {
@@ -1926,6 +1959,7 @@ bool BattleScene::IsValidTarget(
 
 bool BattleScene::IsMyTurn() const
 {
+    if (link_ && (awaiting_ || link_->Stage() != NetStage::Fight)) return false;
     const auto* player = GetLocalPlayer();
 
     return player &&
@@ -1995,6 +2029,12 @@ void BattleScene::OnEndTurn()
     if (played_card_id_) return;
     CancelDrag();
     selected_card_id_ = 0;
+    if (link_) {
+        link_->SubmitAction(0, 0, true);
+        awaiting_ = true;
+        reply_time_ = 0;
+        return;
+    }
     auto result = battle_.SubmitEndTurn(local_player_id_);
     if (!result.IsOk()) ui_helper::ShowToast(this, result.message, true);
     RefreshFromSnapshot();
@@ -2010,12 +2050,16 @@ void BattleScene::OnReturnToMenu()
         ui_helper::ShowConfirmDialog(
             this,
             "返回菜单",
-            "本次冒险进度将丢失，确定返回吗？",
+            link_ ? "退出将断开与队友的连接，确定返回吗？" : "本次冒险进度将丢失，确定返回吗？",
             menu_);
     }
 }
 void BattleScene::OnRestart()
 {
+    if (link_) {
+        ui_helper::ShowToast(this, "双人战斗请返回大厅重新建房");
+        return;
+    }
     if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     if (played_card_id_ ||
         IsPlayingBattleEvents())
@@ -2068,8 +2112,40 @@ void BattleScene::OnRestart()
         });
 }
 
+// 联机只显示房主已确认的快照。等待响应时锁住输入，避免重复扣费。
+bool BattleScene::PumpOnline(float dt)
+{
+    link_->Tick();
+    if (snapshot_.IsFinished()) return true;
+    if (link_->Stage() == NetStage::Failed || (awaiting_ && (reply_time_ += dt) > 15.f)) {
+        CancelDrag();
+        unscheduleUpdate();
+        hud_layer_->SetAnimationBusy(true);
+        hand_layer_->setVisible(false);
+        auto* info = ui_helper::CreateLabel("连接中断，请重新进入大厅", 24, Color4B(255, 225, 160, 255));
+        info->setPosition(Vec2(640, 390));
+        addChild(info, 100);
+        auto* quit = ui_helper::CreateButton("返回菜单", Size(190, 54), menu_);
+        quit->setPosition(Vec2(640, 318));
+        addChild(quit, 101);
+        return false;
+    }
+    const bool changed = link_->Revision() != seen_revision_;
+    const bool rejected = awaiting_ && !changed && !link_->Notice().empty();
+    if (changed || rejected) {
+        if (played_card_id_) hand_layer_->NotifyPlayResult(played_card_id_, changed);
+        played_card_id_ = 0;
+        awaiting_ = false;
+        if (rejected) ui_helper::ShowToast(this, link_->Notice(), true);
+        RefreshFromSnapshot();
+    }
+    if (awaiting_) hud_layer_->SetAnimationBusy(true);
+    return !awaiting_;
+}
+
 void BattleScene::update(float dt)
 {
+    if (link_ && !PumpOnline(dt)) return;
     // =====================================
     // 1. 处理成功出牌
     // =====================================
