@@ -1,6 +1,7 @@
 #include "BattleManager.h"
 #include "Adventure/EnemyFactory.h"
 #include "Cards/CardFactory.h"
+#include "Cards/PotionFactory.h"
 #include "EffectResolver.h"
 #include "TurnManager.h"
 
@@ -13,15 +14,15 @@ using std::to_string;
 
 namespace {
 
-EnemyTier ClassifyEnemyTier(int kind) {
-    if (kind == BossEnemy::kKind) {
-        return EnemyTier::Boss;
+    EnemyTier ClassifyEnemyTier(int kind) {
+        if (kind == BossEnemy::kKind) {
+            return EnemyTier::Boss;
+        }
+        if (enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind) {
+            return EnemyTier::Elite;
+        }
+        return EnemyTier::Mob;
     }
-    if (enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind) {
-        return EnemyTier::Elite;
-    }
-    return EnemyTier::Mob;
-}
 
 }  // namespace
 
@@ -42,6 +43,7 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
 
     // 配置全部有效后再替换当前战斗，避免初始化失败破坏已有进度。
     BattleManager next;
+    next.mode_ = setup.mode;
     next.difficulty_ = setup.difficulty;
     next.rng_.seed(setup.seed);
     next.state_.seed = setup.seed;
@@ -68,7 +70,8 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
         }
         player.relics = gear.relics.Ids();
         for (PotionId potion : input.potions) {
-            if (potion < 0) return invalid;
+            if (potion != 0 && !potion_factory::Exists(potion))
+                return { ActionCode::InvalidState, "开战配置包含未注册药水" };
         }
         player.potions = input.potions;
 
@@ -106,7 +109,7 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
 }
 
 void BattleManager::ApplyDifficultyToIntent(int enemy_kind,
-                                            IntentSnapshot& intent) const {
+    IntentSnapshot& intent) const {
     if (intent.skip_action) {
         return;
     }
@@ -379,6 +382,72 @@ ActionResult BattleManager::CheckActor(PlayerId id) const {
         return { ActionCode::InvalidPlayer, "Unknown player" };
     if (id != state_.active_player_id)
         return { ActionCode::NotYourTurn, "Not your turn" };
+    return {};
+}
+
+ActionResult BattleManager::CheckPotionSlot(PlayerId id, int index, PotionId expected) const {
+    const auto actor = CheckActor(id);
+    if (!actor.IsOk()) return actor;
+    if (mode_ != GameMode::SinglePlayer)
+        return { ActionCode::InvalidState, "合作模式暂不支持使用药水" };
+    const auto& player = state_.players[id - 1];
+    if (player.hp <= 0)
+        return { ActionCode::InvalidState, "已阵亡，无法使用药水" };
+    if (index < 0 || index >= config::kPotionSlotCount)
+        return { ActionCode::InvalidState, "药水槽位越界" };
+
+    const auto& slot = player.potions[index];
+    if (slot == 0) return { ActionCode::InvalidState, "药水槽为空" };
+    if (slot != expected)
+        return { ActionCode::InvalidState, "药水已变化，请重新选择" };
+    if (!potion_factory::Exists(slot))
+        return { ActionCode::InvalidState, "药水未注册" };
+    return {};
+}
+
+ActionResult BattleManager::SubmitDiscardPotion(PlayerId id, int index, PotionId expected) {
+    const auto check = CheckPotionSlot(id, index, expected);
+    if (!check.IsOk()) return check;
+    auto bottle = potion_factory::Create(expected);
+    if (!bottle) return { ActionCode::InvalidState, "药水未注册" };
+    state_.players[id - 1].potions[index] = 0;
+    log_.Add("丢弃了" + bottle->Info().name);
+    return {};
+}
+
+ActionResult BattleManager::SubmitUsePotion(const UsePotionCommand& cmd) {
+    const auto check = CheckPotionSlot(cmd.player_id, cmd.slot_index, cmd.potion_id);
+    if (!check.IsOk()) return check;
+    auto& player = state_.players[cmd.player_id - 1];
+    auto& slot = player.potions[cmd.slot_index];
+    auto potion = potion_factory::Create(slot);
+    if (!potion || potion->Info().id != slot)
+        return { ActionCode::InvalidState, "药水未注册" };
+
+    const auto& info = potion->Info();
+    if (info.target == TargetType::Self) {
+        if (cmd.target_id != player.id)
+            return { ActionCode::InvalidTarget, "该药水只能对自己使用" };
+    }
+    else if (info.target == TargetType::SingleEnemy) {
+        const auto valid = std::any_of(state_.enemies.begin(), state_.enemies.end(),
+            [&cmd](const EnemySnapshot& e) { return e.id == cmd.target_id && e.hp > 0; });
+        if (!valid) return { ActionCode::InvalidTarget, "请选择存活的敌人" };
+    }
+    else {
+        return { ActionCode::InvalidState, "尚不支持该药水的目标类型" };
+    }
+
+    // 新药水需要先在这里补齐生效条件，避免空效果也扣瓶。
+    if (slot != 1 && slot != 2 && slot != 3)
+        return { ActionCode::InvalidState, "该药水暂未开放" };
+
+    // 仅复用效果事件，不经过出牌、耗能和被动触发流程。
+    potion->Resolve(*this, player.id, cmd.target_id);
+    slot = 0;
+    log_.Add("使用了" + info.name);
+    for (std::size_t i = 0; i < strategies_.size(); ++i) RefreshIntent(i);
+    CheckOutcome();
     return {};
 }
 

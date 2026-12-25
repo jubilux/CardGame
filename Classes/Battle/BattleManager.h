@@ -57,6 +57,8 @@ class BattleManager : private IBattleEffects
 public:
     ActionResult StartBattle(const BattleSetup& setup);
     ActionResult SubmitPlayCard(const PlayCardCommand& cmd);
+    ActionResult SubmitUsePotion(const UsePotionCommand& cmd);
+    ActionResult SubmitDiscardPotion(PlayerId player, int slot_index, PotionId expected);
     ActionResult SubmitEndTurn(PlayerId player_id);
     BattleSnapshot GetSnapshot() const;
     std::optional<std::vector<CardId>> GetPileCards(
@@ -99,6 +101,8 @@ private:
     };
 
     BattleSnapshot state_;
+    ActionResult CheckPotionSlot(PlayerId player, int index, PotionId expected) const;
+    GameMode mode_ = GameMode::SinglePlayer;
     Difficulty difficulty_ = Difficulty::Trial;
     std::vector<Loadout> gear_;
     std::vector<std::unique_ptr<Enemy>>strategies_;

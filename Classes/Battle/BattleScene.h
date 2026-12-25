@@ -18,6 +18,7 @@ class BattleLogPanel;
 class HandLayer;
 class EnemyView;
 class RelicLayer;
+class PotionLayer;
 
 class BattleScene : public cocos2d::Scene
 {
@@ -97,6 +98,26 @@ private:
     void RefreshPlayers();
     void RefreshEnemies();
     void RefreshHand();
+
+    bool CanUsePotion() const;
+    void RefreshPotions();
+    void SelectPotion(int index, PotionId id);
+    void CancelPotionTarget();
+    void SubmitPotion(UsePotionCommand cmd);
+    PotionLayer* potion_layer_ = nullptr;
+    bool InitPotionOverlay();
+    void ChoosePotionAction(bool discard);
+    EntityId AimPotionAt(const cocos2d::Vec2& world);
+    cocos2d::Node* potion_overlay_ = nullptr;
+    cocos2d::Node* potion_menu_ = nullptr;
+    cocos2d::DrawNode* potion_aim_ = nullptr;
+    cocos2d::Label* potion_title_ = nullptr;
+    cocos2d::Label* potion_tip_ = nullptr;
+    cocos2d::Vec2 potion_origin_;
+    bool aiming_potion_ = false;
+    int potion_touch_ = -1;
+    // 只记录选敌意图，不持有可写库存。-1 表示没有待选目标。
+    UsePotionCommand pending_potion_{};
 
     // 播放指定手牌的抽牌动画
     void PlayDrawCards(

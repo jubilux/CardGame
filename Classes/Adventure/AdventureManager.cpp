@@ -20,6 +20,7 @@ AdventureManager::AdventureManager(int character_id, unsigned seed,
   hero_.hp = max_hp_;
   hero_.deck = role->StarterDeck();
   hero_.relics = {1, 2};
+  hero_.potions = { 1, 2, 3 };
 }
 
 AdventureManager::AdventureManager(PlayerSetup initial_hero, int max_hp,
