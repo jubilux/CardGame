@@ -36,7 +36,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(FOGHARBOR_BUILD_GAME "Build the Cocos2d-x graphical game" ON)
 include(CTest)
 add_library(fog_logic STATIC
-    Classes/Cards/Card.cpp Classes/Cards/CardFactory.cpp Classes/Cards/PotionFactory.cpp
+    Classes/Cards/Card.cpp Classes/Cards/CardFactory.cpp
+    Classes/Cards/PotionFactory.cpp
     Classes/Cards/Character.cpp Classes/Cards/Relic.cpp Classes/Cards/RelicManager.cpp
     Classes/Adventure/Enemy.cpp Classes/Adventure/EnemyFactory.cpp
     Classes/Adventure/MapManager.cpp Classes/Adventure/RewardManager.cpp
