@@ -28,6 +28,7 @@
 #include "ui/UITextField.h"
 
 #include "Adventure/AdventureManager.h"
+#include "Adventure/EventScene.h"
 #include "Adventure/MapScene.h"
 #include "Adventure/RewardScene.h"
 #include "Adventure/ResultScene.h"
@@ -1595,7 +1596,9 @@ namespace
                     auto run =
                         std::make_shared<AdventureManager>(
                             selected_role,
-                            seed);
+                            seed,
+                            fixed_seed ? MapMode::Classic
+                                       : MapMode::Procedural);
 
                     Go(NextPage(run));
                 });
@@ -1720,7 +1723,8 @@ namespace
                 auto next =
                     std::make_shared<AdventureManager>(
                         run->Hero().character_id,
-                        run->Seed());
+                        run->Seed(),
+                        run->Route().Mode());
 
                 Go(NextPage(next));
             };
@@ -1755,6 +1759,31 @@ namespace
 
                 return MapScene::CreateWithData(
                     MapScene::BuildDataFromAdventure(*run),
+                    std::move(cb));
+            }
+
+            case AdventureStep::Event:
+            {
+                EventSceneCallbacks cb;
+
+                cb.on_choose_option = [run](std::size_t index)
+                    {
+                        std::string feedback;
+                        if (run->ChooseEventOption(index, &feedback))
+                        {
+                            auto* next = NextPage(run);
+                            Go(next);
+                            if (next && !feedback.empty())
+                            {
+                                ui_helper::ShowToast(next, feedback, false);
+                            }
+                        }
+                    };
+
+                cb.on_return_menu = Back;
+
+                return EventScene::CreateWithData(
+                    EventScene::BuildDataFromAdventure(*run),
                     std::move(cb));
             }
 

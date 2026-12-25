@@ -17,7 +17,6 @@ constexpr float kCardHeight = 218.0f;
 // 敌人头顶意图区域
 constexpr float kIntentWidth = 186.0f;
 constexpr float kIntentHeight = 46.0f;
-constexpr int kTargetPulseTag = 301;
 constexpr int kEnragePulseTag = 302;
 constexpr const char* kClickSfxPath = "ui/button/click.ogg";
 
@@ -818,6 +817,15 @@ bool EnemyView::InitWithSnapshot(
     if (sprite != nullptr)
     {
         const auto size = sprite->getContentSize();
+        if (size.width <= 0.0f || size.height <= 0.0f)
+        {
+            sprite = nullptr;
+        }
+    }
+
+    if (sprite != nullptr)
+    {
+        const auto size = sprite->getContentSize();
 
         float displayWidth = width;
         float displayHeight = height;
@@ -1133,6 +1141,9 @@ void EnemyView::RebuildVisuals(
             motion_node_->setOpacity(255);
             motion_node_->setScale(1.0f);
 
+            hp_draw_->setVisible(true);
+            hp_label_->setVisible(true);
+            name_label_->setVisible(true);
             setVisible(true);
         }
 

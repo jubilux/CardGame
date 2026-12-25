@@ -40,7 +40,7 @@ add_library(fog_logic STATIC
     Classes/Cards/Character.cpp Classes/Cards/Relic.cpp Classes/Cards/RelicManager.cpp
     Classes/Adventure/Enemy.cpp Classes/Adventure/EnemyFactory.cpp
     Classes/Adventure/MapManager.cpp Classes/Adventure/RewardManager.cpp
-    Classes/Adventure/AdventureManager.cpp
+    Classes/Adventure/AdventureEvent.cpp Classes/Adventure/AdventureManager.cpp
     Classes/Battle/DeckPile.cpp Classes/Battle/EffectResolver.cpp
     Classes/Battle/TurnManager.cpp Classes/Battle/BattleLog.cpp Classes/Battle/BattleManager.cpp)
 target_include_directories(fog_logic PUBLIC Classes)

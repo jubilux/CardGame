@@ -62,6 +62,7 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
         gear.deck.Reset(std::move(batch), next.rng_);
     }
 
+    const int hp_penalty = std::clamp(setup.enemy_hp_penalty_percent, 0, 50);
     for (auto kind : setup.enemy_kinds) {
         auto enemy = enemy_factory::Create(kind);
         if (!enemy) return invalid;
@@ -69,7 +70,10 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
         auto& snapshot = next.state_.enemies.emplace_back();
         snapshot.id = 101 + static_cast<int>(next.strategies_.size());
         snapshot.kind = kind;
-        snapshot.hp = snapshot.max_hp = enemy->MaxHp();
+        const int base_hp = enemy->MaxHp();
+        const int scaled_hp =
+            std::max(1, base_hp * (100 - hp_penalty) / 100);
+        snapshot.hp = snapshot.max_hp = scaled_hp;
         next.strategies_.push_back(std::move(enemy));
     }
 

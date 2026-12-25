@@ -16,7 +16,7 @@ enum class CardType { Attack, Skill, Power };
 enum class TargetType { Self, AllyOrSelf, SingleEnemy, AllEnemies, NoTarget };
 enum class CardTag { Basic, Heavy, Defense, Poison, PoisonConsume, Draw, Energy, Coop, Aoe };
 enum class IntentType { Attack, Defend, PoisonAttack, AoeAttack, BuffAttack };
-enum class NodeType { Start, Battle, Camp, Boss };
+enum class NodeType { Start, Battle, Camp, Event, Boss };
 enum class ActionCode { Ok, NotYourTurn, InvalidPlayer, CardNotInHand, NotEnoughEnergy, InvalidTarget, BattleFinished, InvalidState };
 
 struct ActionResult

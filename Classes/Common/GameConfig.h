@@ -25,4 +25,5 @@ struct BattleSetup
 	std::vector<PlayerSetup> players;
 	std::vector<int> enemy_kinds;
 	unsigned seed = 1;
+	int enemy_hp_penalty_percent = 0;  // 跨战事件削弱百分比（0..50，0 表示无削弱）
 };

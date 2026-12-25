@@ -252,8 +252,9 @@ std::optional<IntentSnapshot> BossEnemy::OnFormationChanged(
 IntentSnapshot LurkerEnemy::ChooseIntent(
     const EnemySnapshot&, int round,
     const std::vector<PlayerSnapshot>& players) const {
-  const auto target = SelectRotatingAlive(players, round);
-  if (round % 2 != 0) {
+  const int safe_round = std::max(1, round);
+  const auto target = SelectRotatingAlive(players, safe_round);
+  if (safe_round % 2 != 0) {
     return enemy_ai::MakeAttack(kStrike, target);
   }
   auto intent = enemy_ai::MakeBuffAttack(kCrush, target, "Abyssal Crush");
@@ -306,8 +307,9 @@ std::vector<EnemyId> RitualOfferings(const BattleSnapshot& battle) {
 
 IntentSnapshot MirrorKnightEnemy::ChooseIntent(
     const EnemySnapshot&, int round, const std::vector<PlayerSnapshot>& players) const {
-  const auto target = SelectRotatingAlive(players, round);
-  if (round % 2 != 0) {
+  const int safe_round = std::max(1, round);
+  const auto target = SelectRotatingAlive(players, safe_round);
+  if (safe_round % 2 != 0) {
     return enemy_ai::MakeAttack(8, target);
   }
   auto intent = enemy_ai::MakeBuffAttack(kCounter, target, "镜甲反击");
@@ -333,7 +335,7 @@ IntentSnapshot TidePriestEnemy::ChooseIntent(
 
 std::optional<IntentSnapshot> TidePriestEnemy::OnFormationChanged(
     const EnemySnapshot& self, const BattleSnapshot& battle) const {
-  if (self.hp <= 0) {
+  if (self.hp <= 0 || battle.round <= 0) {
     return std::nullopt;
   }
   // 前一轮也按实时阵容刷新。最后一只幼体死亡时只撤销预警，保留本轮攻击。
@@ -375,7 +377,8 @@ IntentSnapshot TideSpawnEnemy::ChooseIntent(
 
 std::optional<IntentSnapshot> TideSpawnEnemy::OnFormationChanged(
     const EnemySnapshot& self, const BattleSnapshot& battle) const {
-  if (self.hp <= 0 || battle.round % TidePriestEnemy::kPeriod != 0) {
+  if (self.hp <= 0 || battle.round <= 0 ||
+      battle.round % TidePriestEnemy::kPeriod != 0) {
     return std::nullopt;
   }
   const auto ids = RitualOfferings(battle);

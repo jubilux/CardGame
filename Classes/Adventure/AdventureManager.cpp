@@ -7,8 +7,9 @@
 #include "Adventure/RewardManager.h"
 #include "Cards/Character.h"
 
-AdventureManager::AdventureManager(int character_id, unsigned seed)
-    : map_(seed), seed_(seed) {
+AdventureManager::AdventureManager(int character_id, unsigned seed,
+                                   MapMode map_mode)
+    : map_(seed, map_mode), seed_(seed) {
   // 通过成员二的角色工厂动态获取角色最大生命与初始牌组（遵循开闭原则 OCP）。
   const auto role = Character::Create(character_id);
   if (!role) {
@@ -22,8 +23,11 @@ AdventureManager::AdventureManager(int character_id, unsigned seed)
 }
 
 AdventureManager::AdventureManager(PlayerSetup initial_hero, int max_hp,
-                                   unsigned seed)
-    : map_(seed), hero_(std::move(initial_hero)), max_hp_(max_hp), seed_(seed) {
+                                   unsigned seed, MapMode map_mode)
+    : map_(seed, map_mode),
+      hero_(std::move(initial_hero)),
+      max_hp_(max_hp),
+      seed_(seed) {
   if (max_hp_ <= 0 || hero_.hp <= 0 || hero_.hp > max_hp_ ||
       hero_.deck.empty()) {
     throw std::invalid_argument("Invalid hero setup for AdventureManager");
@@ -47,6 +51,13 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
     step_ = AdventureStep::Camp;
     return true;
   }
+  if (node.type == NodeType::Event) {
+    out_setup = {};
+    active_event_ =
+        event_factory::CreateSnapshotForNode(seed_, node.id, hero_, max_hp_);
+    step_ = AdventureStep::Event;
+    return true;
+  }
   if (node.type == NodeType::Battle || node.type == NodeType::Boss) {
     BattleSetup setup;
     setup.mode = GameMode::SinglePlayer;
@@ -54,6 +65,8 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
     setup.enemy_kinds = node.enemy_kinds;
     // 每节点使用由战役种子派生的确定性战斗种子，支持同种子完整复盘。
     setup.seed = seed_ ^ (static_cast<unsigned>(node.id + 1) * 1103515245u);
+    setup.enemy_hp_penalty_percent = pending_enemy_hp_penalty_percent_;
+    pending_enemy_hp_penalty_percent_ = 0;  // 一次性事件削弱仅对本次战斗生效。
     out_setup = std::move(setup);
     step_ = AdventureStep::Battle;
     return true;
@@ -84,6 +97,33 @@ bool AdventureManager::ChooseCampRelic(RelicId relic_id) {
     return false;
   }
   hero_.relics.push_back(relic_id);
+  step_ = AdventureStep::Map;
+  return true;
+}
+
+bool AdventureManager::ChooseEventOption(std::size_t option_index,
+                                         std::string* out_feedback) {
+  if (step_ != AdventureStep::Event || !active_event_.has_value()) {
+    return false;
+  }
+  const auto strategy = event_factory::Create(active_event_->event_id);
+  if (!strategy) {
+    return false;
+  }
+  const EventResolution res =
+      strategy->ResolveOption(option_index, *active_event_, hero_, max_hp_);
+  if (out_feedback != nullptr) {
+    *out_feedback = res.feedback;
+  }
+  if (!res.applied) {
+    return false;
+  }
+  if (res.next_battle_enemy_hp_penalty > 0) {
+    pending_enemy_hp_penalty_percent_ =
+        std::max(pending_enemy_hp_penalty_percent_,
+                 res.next_battle_enemy_hp_penalty);
+  }
+  active_event_.reset();
   step_ = AdventureStep::Map;
   return true;
 }
