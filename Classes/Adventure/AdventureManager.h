@@ -11,7 +11,7 @@
 #include "Common/GameConfig.h"
 #include "Common/GameTypes.h"
 
-enum class AdventureStep { Map, Battle, Camp, Event, Reward, Won, Lost };
+enum class AdventureStep { Map, Battle, Camp, Reward, Won, Lost, Event };
 
 // 单机冒险战役状态机：
 // 负责维护第 1 章分支进度、角色跨战生命值、永久牌组、遗物、随机事件与随机种子，
