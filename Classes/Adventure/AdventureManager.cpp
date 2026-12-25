@@ -66,6 +66,7 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
     setup.difficulty = difficulty_;
     setup.players = {hero_};
     setup.enemy_kinds = node.enemy_kinds;
+    setup.node_title = node.title;
     // 每节点使用由战役种子派生的确定性战斗种子，支持同种子完整复盘。
     setup.seed = seed_ ^ (static_cast<unsigned>(node.id + 1) * 1103515245u);
     setup.enemy_hp_penalty_percent = pending_enemy_hp_penalty_percent_;

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <vector>
+#include <string>
 
 namespace config
 {
@@ -121,8 +122,14 @@ struct BattleSetup
 {
 	GameMode mode = GameMode::SinglePlayer;
 	Difficulty difficulty = Difficulty::Unscaled;
+
 	std::vector<PlayerSetup> players;
 	std::vector<int> enemy_kinds;
+
 	unsigned seed = 1;
-	int enemy_hp_penalty_percent = 0;  // 跨战事件削弱百分比（0..50，0 表示无削弱）
+
+	int enemy_hp_penalty_percent = 0;
+
+	// 当前战斗所在地图节点名称
+	std::string node_title;
 };
