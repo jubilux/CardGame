@@ -494,7 +494,7 @@ void TestRitualAndSpawn() {
   assert(battle.SubmitEndTurn(1).IsOk());
   assert(battle.GetSnapshot().players[0].hp == 9);
   setup.players[0].character_id = 2;
-  setup.players[0].hp = 45;
+  setup.players[0].hp = 46;
   assert(battle.StartBattle(setup).IsOk());
   assert(battle.SubmitEndTurn(1).IsOk());
   assert(battle.SubmitEndTurn(1).IsOk());
@@ -502,7 +502,7 @@ void TestRitualAndSpawn() {
     PlayAt(battle, 5, 102);
   }
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 14);  // 45 - 20 - 11
+  assert(battle.GetSnapshot().players[0].hp == 15);  // 46 - 20 - 11
 }
 
 void TestRitualWarning() {
@@ -651,7 +651,7 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       assert(run.Seed() == seed);
       assert(run.Hero().deck.size() == 10);
       assert(run.Hero().relics == (std::vector<RelicId>{1, 2}));
-      assert(run.MaxHp() == (role_id == 1 ? 47 : 45));
+      assert(run.MaxHp() == (role_id == 1 ? 47 : 46));
 
       BattleSetup setup;
       // 拒绝跳关与非法营地/奖励调用

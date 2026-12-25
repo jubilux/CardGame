@@ -32,9 +32,9 @@ public:
     const char* PassiveDescription() const override {
         return "打出施毒牌时对同一目标额外施加 1 层中毒。用引爆消耗中毒造成伤害。";
     }
-    int MaxHp() const override { return 45; }
+    int MaxHp() const override { return 46; }
     std::vector<CardId> StarterDeck() const override {
-        return {1, 3, 3, 9, 5, 5, 5, 6, 6, 8};
+        return {1, 3, 3, 4, 5, 5, 5, 6, 7, 8};
     }
     void OnCardPlayed(IBattleEffects& fx, PlayerId, const Card& card, EntityId target) override {
         if (card.HasTag(CardTag::Poison)) fx.ApplyPoison(target, 1);
