@@ -23,6 +23,9 @@
  ****************************************************************************/
 
 #include "HelloWorldScene.h"
+#include "Cards/CharacterSelectScene.h"
+#include "GameSession.h"
+#include "Common/GameConfig.h"
 #include "Network/NetworkBattleSync.h"
 #include "Network/LanDiscovery.h"
 #include "ui/UITextField.h"
@@ -1172,6 +1175,85 @@ namespace
         }
     };
 
+    // 由选角场景持有会话，避免场景切换后使用栈上对象。
+    class SelectionOwner final : public cocos2d::Ref
+    {
+    public:
+        SelectionOwner(bool fixed_seed, Difficulty level)
+            : session(
+                [fixed_seed, level](int role)
+                {
+                    unsigned seed = kSeed;
+                    if (!fixed_seed)
+                    {
+                        static std::mt19937 rng(std::random_device{}());
+                        seed = rng();
+                    }
+                    auto run = std::make_shared<AdventureManager>(
+                        role, seed,
+                        fixed_seed ? MapMode::Classic : MapMode::Procedural,
+                        level);
+                    Go(NextPage(run));
+                },
+                []() { Go(ModePage()); })
+        {
+        }
+
+        GameSession session;
+    };
+
+    Scene* OpenSelection(bool fixed_seed, Difficulty level)
+    {
+        auto* owner = new SelectionOwner(fixed_seed, level);
+        auto* page = CharacterSelectScene::CreateScene(&owner->session);
+        if (page)
+        {
+            page->setUserObject(owner);
+            owner->release();
+            return page;
+        }
+        owner->release();
+        CCLOG("CharacterSelectScene unavailable; using original selection page.");
+        return CharacterPage(fixed_seed, 1, level);
+    }
+
+    Scene* DifficultyPage(bool fixed_seed)
+    {
+        auto* scene = Scene::create();
+        CreateMenuBackground(scene);
+        auto* shade = LayerColor::create(Color4B(5, 13, 22, 155), 1280, 720);
+        scene->addChild(shade, 1);
+
+        auto* heading = ui_helper::CreateLabel(
+            fixed_seed ? "固定种子挑战  ·  选择难度" : "单人冒险  ·  选择难度",
+            36, Color4B(241, 207, 149, 255));
+        heading->setPosition(Vec2(640, 615));
+        scene->addChild(heading, 2);
+
+        float y = 495.0f;
+        for (const auto& profile : difficulty_config::kProfiles)
+        {
+            auto* button = ui_helper::CreateButton(
+                profile.name, Size(290, 62),
+                [fixed_seed, level = profile.level]()
+                {
+                    Go(OpenSelection(fixed_seed, level));
+                });
+            button->setPosition(Vec2(640, y));
+            scene->addChild(button, 2);
+            auto* hint = ui_helper::CreateLabel(
+                profile.summary, 18, Color4B(219, 229, 233, 255));
+            hint->setPosition(Vec2(640, y - 53));
+            scene->addChild(hint, 2);
+            y -= 135.0f;
+        }
+        auto* back = ui_helper::CreateButton(
+            "返回", Size(160, 52), []() { Go(ModePage()); });
+        back->setPosition(Vec2(130, 62));
+        scene->addChild(back, 2);
+        return scene;
+    }
+
     Scene* ModePage()
     {
         auto* scene = Scene::create();
@@ -1291,7 +1373,7 @@ namespace
             "进入冒险",
             []()
             {
-                Go(CharacterPage(false, 1, Difficulty::Normal));
+                Go(DifficultyPage(false));
             });
 
         // 双人模式
@@ -1316,7 +1398,7 @@ namespace
             "开始挑战",
             []()
             {
-                Go(CharacterPage(true, 1, Difficulty::Trial));
+                Go(DifficultyPage(true));
             });
 
         // 返回按钮
@@ -1601,7 +1683,7 @@ namespace
             difficulty_config::GetProfile(selected_difficulty);
         auto* diff_hint = ui_helper::CreateLabel(
             std::string("当前难度：") + active_profile.name + "  ·  " +
-                active_profile.summary,
+            active_profile.summary,
             16,
             Color4B(210, 224, 240, 255));
         diff_hint->setPosition(Vec2(600, 102));
@@ -1616,7 +1698,7 @@ namespace
                 active ? (std::string("★ ") + prof.name) : prof.name,
                 Size(142, 46),
                 [fixed_seed, selected_role, level = prof.level,
-                 selected_difficulty]()
+                selected_difficulty]()
                 {
                     if (level == selected_difficulty)
                     {
@@ -1652,7 +1734,7 @@ namespace
                             selected_role,
                             seed,
                             fixed_seed ? MapMode::Classic
-                                       : MapMode::Procedural,
+                            : MapMode::Procedural,
                             selected_difficulty);
 
                     Go(NextPage(run));
