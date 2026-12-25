@@ -188,6 +188,11 @@ void PotionLayer::SetOnSelect(std::function<void(int, PotionId)> on_select) {
     on_select_ = std::move(on_select);
 }
 
+std::optional<Rect> PotionLayer::GetSlotWorldBounds(int slot_index) const {
+    if (slot_index < 0 || slot_index >= config::kPotionSlotCount) return std::nullopt;
+    return RectApplyAffineTransform(SlotRect(slot_index), getNodeToWorldAffineTransform());
+}
+
 int PotionLayer::SlotAt(const Vec2& world) const {
     const Vec2 point = convertToNodeSpace(world);
     for (int slot = 0; slot < config::kPotionSlotCount; ++slot) {

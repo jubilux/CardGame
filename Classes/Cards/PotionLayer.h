@@ -5,6 +5,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 
 class PotionLayer : public cocos2d::Layer {
 public:
@@ -16,6 +17,10 @@ public:
     void Refresh(const PotionSlots& slots, bool enabled);
     // The callback receives the zero-based slot and the potion shown in that slot.
     void SetOnSelect(std::function<void(int, PotionId)> on_select);
+
+    // Returns the world-space bounding box of a slot's hit area, even if empty or disabled.
+    // An out-of-range index returns std::nullopt.
+    std::optional<cocos2d::Rect> GetSlotWorldBounds(int slot_index) const;
 
 private:
     struct SlotView {
