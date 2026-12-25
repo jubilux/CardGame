@@ -198,6 +198,11 @@ void Sync() {
   Until([&] { return !g.Notice().empty(); }, tick);
   CHECK(wire::Encode(h.Snapshot()) == unchanged);
 
+  const auto response_serial = g.ResponseSerial();
+  g.SubmitAction(2, 101, false);
+  Until([&] { return g.ResponseSerial() > response_serial; }, tick);
+  CHECK(wire::Encode(h.Snapshot()) == unchanged);
+
   // An independent real BattleManager is the oracle for every accepted
   // operation.
   BattleSetup setup;

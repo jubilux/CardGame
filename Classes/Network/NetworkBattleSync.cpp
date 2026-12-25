@@ -17,7 +17,7 @@ void NetworkBattleSync::OpenHost(unsigned seed) {
   joined_ = false;
   room_ = RoomManager{};
   snapshot_ = {};
-  revision_ = outgoing_ = last_peer_ = 0;
+  revision_ = outgoing_ = last_peer_ = response_serial_ = 0;
   notice_.clear();
   seed_ = seed ? seed
                : static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -30,7 +30,7 @@ void NetworkBattleSync::OpenGuest(const std::string& ip) {
   joined_ = false;
   room_ = RoomManager{};
   snapshot_ = {};
-  revision_ = outgoing_ = last_peer_ = 0;
+  revision_ = outgoing_ = last_peer_ = response_serial_ = 0;
   notice_.clear();
   stage_ = net_.Join(ip, config::kTcpPort) ? NetStage::Waiting : NetStage::Failed;
   if (stage_ == NetStage::Failed) notice_ = "Invalid address or connection failed";
@@ -192,6 +192,7 @@ void NetworkBattleSync::Handle(const NetworkMessage& m) {
       return;
     }
     if (m.type == MessageType::ActionRejected && stage_ == NetStage::Fight) {
+      ++response_serial_;
       notice_ = m.payload;
       return;
     }

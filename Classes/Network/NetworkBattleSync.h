@@ -14,6 +14,7 @@ class NetworkBattleSync {
   void SubmitAction(CardInstanceId card_id, EntityId target_id, bool end_turn);
   PlayerId LocalPlayerId() const;
   unsigned Revision() const;
+  unsigned ResponseSerial() const { return response_serial_; }
   NetStage Stage() const;
   const RoomManager& Lobby() const;
   const std::string& Notice() const;
@@ -30,7 +31,7 @@ class NetworkBattleSync {
   BattleSnapshot snapshot_;
   NetStage stage_ = NetStage::Idle;
   bool host_ = false, joined_ = false;
-  unsigned seed_ = 1, revision_ = 0;
+  unsigned seed_ = 1, revision_ = 0, response_serial_ = 0;
   std::uint32_t outgoing_ = 0, last_peer_ = 0;
   std::string notice_;
 };

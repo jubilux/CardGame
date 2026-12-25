@@ -105,6 +105,10 @@ endif()
 list(APPEND GAME_SOURCE
      Classes/AppDelegate.cpp
      Classes/HelloWorldScene.cpp
+     Classes/GameSession.cpp
+     Classes/MainMenuScene.cpp
+     Classes/Network/LobbyScene.cpp
+     Classes/Network/RoomScene.cpp
      )
 list(APPEND GAME_HEADER
      Classes/AppDelegate.h
@@ -209,5 +213,7 @@ endif()
 
 if(LINUX OR WINDOWS)
     cocos_get_resource_path(APP_RES_DIR ${APP_NAME})
-    cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
+    add_custom_command(TARGET ${APP_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/Resources" "$<TARGET_FILE_DIR:${APP_NAME}>/Resources")
 endif()

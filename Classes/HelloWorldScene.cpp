@@ -23,6 +23,8 @@
  ****************************************************************************/
 
 #include "HelloWorldScene.h"
+#include "GameSession.h"
+#include "Network/LobbyScene.h"
 
 #include "Adventure/AdventureManager.h"
 #include "Adventure/MapScene.h"
@@ -1080,13 +1082,8 @@ namespace
             "使用援护卡牌\n"
             "共同迎战强敌",
             Color4B(107, 222, 216, 255),
-            "尚未开放",
-            [scene]()
-            {
-                ui_helper::ShowToast(
-                    scene,
-                    "联机功能正在开发中");
-            });
+            "进入联机大厅",
+            []() { Go(LobbyScene::CreateScene(&GameSession::Instance())); });
 
         // 固定种子模式
         create_mode(
