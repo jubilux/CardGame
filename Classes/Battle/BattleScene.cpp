@@ -350,7 +350,59 @@ namespace
             }, 1.f / 30.f, "harbor.ambience");
     }
 } // namespace
+namespace
+{
+    std::string GetBattleBackgroundPath(
+        const std::string& title)
+    {
+        const std::string directory =
+            "res/backgrounds/";
 
+        std::string filename = "harbor.png";
+
+        if (title == "盐雾矿坑")
+        {
+            filename = "mine.png";
+        }
+        else if (title == "古旧钟楼" ||
+            title == "旧灯塔廊")
+        {
+            filename = "clocktower.png";
+        }
+        else if (title == "潮汐港湾" ||
+            title == "礁石水道")
+        {
+            filename = "coast.png";
+        }
+        else if (title == "废弃仓库")
+        {
+            filename = "warehouse.png";
+        }
+        else if (title == "守望哨站")
+        {
+            filename = "watchpost.png";
+        }
+        else if (title == "断钟尖塔")
+        {
+            filename = "boss.png";
+        }
+
+        const std::string path =
+            directory + filename;
+
+        if (!FileUtils::getInstance()
+            ->isFileExist(path))
+        {
+            CCLOG(
+                "Background missing: %s",
+                path.c_str());
+
+            return directory + "harbor.png";
+        }
+
+        return path;
+    }
+}
 void BattleScene::CreateBackground()
 {
     // 默认背景，防止图片加载失败
@@ -363,9 +415,9 @@ void BattleScene::CreateBackground()
 
     addChild(fallback, -20);
 
-    // 战斗背景图片
+    // 根据地图节点选择战斗背景
     const std::string path =
-        "res/backgrounds/harbor.png";
+        GetBattleBackgroundPath(setup_.node_title);
 
     if (FileUtils::getInstance()
         ->isFileExist(path))
@@ -397,7 +449,6 @@ void BattleScene::CreateBackground()
                     Vec2(640, 360));
 
                 addChild(background, -15);
-                AddHarborAmbience(this);
             }
         }
     }
