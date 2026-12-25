@@ -19,12 +19,18 @@ enum class AdventureStep { Map, Battle, Camp, Event, Reward, Won, Lost };
 class AdventureManager {
  public:
   explicit AdventureManager(int character_id, unsigned seed = 1,
-                            MapMode map_mode = MapMode::Classic);
+                            MapMode map_mode = MapMode::Classic,
+                            Difficulty difficulty = Difficulty::Trial);
   AdventureManager(PlayerSetup initial_hero, int max_hp, unsigned seed = 1,
-                   MapMode map_mode = MapMode::Classic);
+                   MapMode map_mode = MapMode::Classic,
+                   Difficulty difficulty = Difficulty::Trial);
 
   AdventureStep Step() const { return step_; }
   unsigned Seed() const { return seed_; }
+  Difficulty DifficultyLevel() const { return difficulty_; }
+  int CampHealAmount() const {
+    return difficulty_config::GetProfile(difficulty_).camp_heal_amount;
+  }
   int MaxHp() const { return max_hp_; }
   const MapManager& Route() const { return map_; }
   const PlayerSetup& Hero() const { return hero_; }
@@ -43,9 +49,10 @@ class AdventureManager {
   // 营地切至 Camp，事件锁存快照并切至 Event；非法状态或非相邻节点返回 false 且无副作用。
   bool EnterNode(NodeId id, BattleSetup& out_setup);
 
-  // 两处休整均只接受 kRestHeal。满血时有遗物则选遗物，无遗物则允许离开。
+  // 两处休整均只接受当前难度的回血量；无参重载自动使用 CampHealAmount()。
   static constexpr int kRestHeal = 12;
-  bool ChooseCampHeal(int heal_amount = kRestHeal);
+  bool ChooseCampHeal() { return ChooseCampHeal(CampHealAmount()); }
+  bool ChooseCampHeal(int heal_amount);
   bool ChooseCampRelic(RelicId relic_id);
 
   // 结算当前随机事件选项；拒绝时不修改状态，成功后立即清空事件并返回 Map。
@@ -66,6 +73,7 @@ class AdventureManager {
   PlayerSetup hero_;
   int max_hp_ = 0;
   unsigned seed_ = 1;
+  Difficulty difficulty_ = Difficulty::Trial;
   AdventureStep step_ = AdventureStep::Map;
   std::vector<CardId> current_offers_;
   std::optional<EventSnapshot> active_event_;

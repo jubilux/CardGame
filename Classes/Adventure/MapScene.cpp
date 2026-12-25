@@ -459,6 +459,8 @@ MapSceneData MapScene::BuildDataFromAdventure(
   data.deck_size = adventure.Hero().deck.size();
   data.relic_count = adventure.Hero().relics.size();
   data.seed = adventure.Seed();
+  data.difficulty_name =
+      difficulty_config::GetProfile(adventure.DifficultyLevel()).name;
   try {
     const auto role = Character::Create(adventure.Hero().character_id);
     if (role && role->Name() != nullptr) {
@@ -630,6 +632,8 @@ void MapScene::BuildHeaderBar(const cocos2d::Size& visible_size,
 
   std::ostringstream stats;
   stats << (data_.hero_name.empty() ? "冒险者" : data_.hero_name)
+        << "   |   难度 "
+        << (data_.difficulty_name.empty() ? "试玩" : data_.difficulty_name)
         << "   |   生命 " << data_.hp << "/" << data_.max_hp
         << "   |   牌组 " << data_.deck_size << " 张"
         << "   |   遗物 " << data_.relic_count << " 件"

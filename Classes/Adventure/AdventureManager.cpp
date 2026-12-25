@@ -8,8 +8,8 @@
 #include "Cards/Character.h"
 
 AdventureManager::AdventureManager(int character_id, unsigned seed,
-                                   MapMode map_mode)
-    : map_(seed, map_mode), seed_(seed) {
+                                   MapMode map_mode, Difficulty difficulty)
+    : map_(seed, map_mode), seed_(seed), difficulty_(difficulty) {
   // 通过成员二的角色工厂动态获取角色最大生命与初始牌组（遵循开闭原则 OCP）。
   const auto role = Character::Create(character_id);
   if (!role) {
@@ -23,11 +23,13 @@ AdventureManager::AdventureManager(int character_id, unsigned seed,
 }
 
 AdventureManager::AdventureManager(PlayerSetup initial_hero, int max_hp,
-                                   unsigned seed, MapMode map_mode)
+                                   unsigned seed, MapMode map_mode,
+                                   Difficulty difficulty)
     : map_(seed, map_mode),
       hero_(std::move(initial_hero)),
       max_hp_(max_hp),
-      seed_(seed) {
+      seed_(seed),
+      difficulty_(difficulty) {
   if (max_hp_ <= 0 || hero_.hp <= 0 || hero_.hp > max_hp_ ||
       hero_.deck.empty()) {
     throw std::invalid_argument("Invalid hero setup for AdventureManager");
@@ -61,6 +63,7 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
   if (node.type == NodeType::Battle || node.type == NodeType::Boss) {
     BattleSetup setup;
     setup.mode = GameMode::SinglePlayer;
+    setup.difficulty = difficulty_;
     setup.players = {hero_};
     setup.enemy_kinds = node.enemy_kinds;
     // 每节点使用由战役种子派生的确定性战斗种子，支持同种子完整复盘。
@@ -75,14 +78,15 @@ bool AdventureManager::EnterNode(NodeId id, BattleSetup& out_setup) {
 }
 
 bool AdventureManager::ChooseCampHeal(int heal_amount) {
-  if (step_ != AdventureStep::Camp || heal_amount != kRestHeal) {
+  const int expected_heal = CampHealAmount();
+  if (step_ != AdventureStep::Camp || heal_amount != expected_heal) {
     return false;
   }
   // 与营地按钮一致。满血且遗物已领完时，允许用“继续冒险”离开。
   if (hero_.hp == max_hp_ && !AvailableCampRelics().empty()) {
     return false;
   }
-  hero_.hp += std::min(kRestHeal, max_hp_ - hero_.hp);
+  hero_.hp += std::min(expected_heal, max_hp_ - hero_.hp);
   step_ = AdventureStep::Map;
   return true;
 }

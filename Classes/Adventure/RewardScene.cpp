@@ -143,7 +143,7 @@ RewardSceneData RewardScene::BuildDataFromAdventure(
                   : RewardSceneMode::CardReward;
   data.hp = adventure.Hero().hp;
   data.max_hp = adventure.MaxHp();
-  data.camp_heal_amount = AdventureManager::kRestHeal;
+  data.camp_heal_amount = adventure.CampHealAmount();
   data.elite = adventure.Route().CurrentNode().elite;
 
   for (CardId card_id : adventure.CurrentRewardOffers()) {

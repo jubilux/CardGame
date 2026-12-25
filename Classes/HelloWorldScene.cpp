@@ -61,7 +61,8 @@ namespace
 
     Scene* CharacterPage(
         bool fixed_seed,
-        int selected_role = 1);
+        int selected_role = 1,
+        Difficulty selected_difficulty = Difficulty::Normal);
 
     Scene* HelpPage();
 
@@ -969,6 +970,8 @@ namespace
         bool host = false, leaving = false, scanning = false;
         float elapsed = 0, scanTime = 1;
         std::string last;
+        Difficulty coop_difficulty = Difficulty::Normal;
+        Button* difficulty_btn = nullptr;
 
         Label* Caption(Node* parent, const std::string& value, float y, float size)
         {
@@ -1079,7 +1082,17 @@ namespace
                 sync->SetReady(seat.role_id, !seat.ready);
                 });
             start = Add(room, "开始战斗", 785, 236, 246, [this] {
-                if (sync && host) sync->StartBattle();
+                if (sync && host) sync->StartBattle(coop_difficulty);
+                });
+            difficulty_btn = Add(room, "难度：普通", 420, 158, 210, [this] {
+                if (!host) return;
+                const int next =
+                    (static_cast<int>(coop_difficulty) + 1) %
+                    static_cast<int>(difficulty_config::kProfiles.size());
+                coop_difficulty = static_cast<Difficulty>(next);
+                difficulty_btn->setTitleText(
+                    std::string("难度：") +
+                    difficulty_config::GetProfile(coop_difficulty).name);
                 });
             Add(this, "返回", 640, 158, 174, [this] {
                 if (leaving) return;
@@ -1138,6 +1151,12 @@ namespace
                 ready->setTitleText(lobby.Seats()[host ? 0 : 1].ready ? "取消准备" : "准备");
                 start->setTitleText(host ? "开始战斗" : "等待房主");
                 start->setEnabled(host && lobby.CanStart());
+                if (difficulty_btn) {
+                    difficulty_btn->setVisible(host);
+                    difficulty_btn->setTitleText(
+                        std::string("难度：") +
+                        difficulty_config::GetProfile(coop_difficulty).name);
+                }
             }
             else if ((stage == NetStage::Fight || stage == NetStage::Finished) && sync->Revision()) {
                 auto* fight = BattleScene::CreateOnline(sync);
@@ -1272,7 +1291,7 @@ namespace
             "进入冒险",
             []()
             {
-                Go(CharacterPage(false));
+                Go(CharacterPage(false, 1, Difficulty::Normal));
             });
 
         // 双人模式
@@ -1297,7 +1316,7 @@ namespace
             "开始挑战",
             []()
             {
-                Go(CharacterPage(true));
+                Go(CharacterPage(true, 1, Difficulty::Trial));
             });
 
         // 返回按钮
@@ -1320,7 +1339,8 @@ namespace
 
     Scene* CharacterPage(
         bool fixed_seed,
-        int selected_role)
+        int selected_role,
+        Difficulty selected_difficulty)
     {
         auto* scene = Scene::create();
 
@@ -1405,7 +1425,7 @@ namespace
                     character->Name(),
                     Size(250, 58),
 
-                    [fixed_seed, selected_role, id]()
+                    [fixed_seed, selected_role, selected_difficulty, id]()
                     {
                         if (id == selected_role)
                         {
@@ -1414,7 +1434,8 @@ namespace
 
                         Go(CharacterPage(
                             fixed_seed,
-                            id));
+                            id,
+                            selected_difficulty));
                     });
 
             button->setPosition(
@@ -1575,13 +1596,46 @@ namespace
 
         scene->addChild(back_button, 5);
 
+        // 难度选择（数据驱动，直接读取 difficulty_config::kProfiles）
+        const auto& active_profile =
+            difficulty_config::GetProfile(selected_difficulty);
+        auto* diff_hint = ui_helper::CreateLabel(
+            std::string("当前难度：") + active_profile.name + "  ·  " +
+                active_profile.summary,
+            16,
+            Color4B(210, 224, 240, 255));
+        diff_hint->setPosition(Vec2(600, 102));
+        scene->addChild(diff_hint, 5);
+
+        for (std::size_t i = 0; i < difficulty_config::kProfiles.size(); ++i)
+        {
+            const auto& prof = difficulty_config::kProfiles[i];
+            const bool active = prof.level == selected_difficulty;
+            const float bx = 440.0f + static_cast<float>(i) * 160.0f;
+            auto* dbtn = ui_helper::CreateButton(
+                active ? (std::string("★ ") + prof.name) : prof.name,
+                Size(142, 46),
+                [fixed_seed, selected_role, level = prof.level,
+                 selected_difficulty]()
+                {
+                    if (level == selected_difficulty)
+                    {
+                        return;
+                    }
+                    Go(CharacterPage(fixed_seed, selected_role, level));
+                });
+            dbtn->setPosition(Vec2(bx, 55));
+            dbtn->setOpacity(active ? 255 : 175);
+            scene->addChild(dbtn, 5);
+        }
+
         // 确认角色并开始游戏
         auto* confirm_button =
             ui_helper::CreateButton(
                 "开始冒险",
                 Size(255, 65),
 
-                [fixed_seed, selected_role]()
+                [fixed_seed, selected_role, selected_difficulty]()
                 {
                     unsigned seed = kSeed;
 
@@ -1598,7 +1652,8 @@ namespace
                             selected_role,
                             seed,
                             fixed_seed ? MapMode::Classic
-                                       : MapMode::Procedural);
+                                       : MapMode::Procedural,
+                            selected_difficulty);
 
                     Go(NextPage(run));
                 });
@@ -1724,7 +1779,8 @@ namespace
                     std::make_shared<AdventureManager>(
                         run->Hero().character_id,
                         run->Seed(),
-                        run->Route().Mode());
+                        run->Route().Mode(),
+                        run->DifficultyLevel());
 
                 Go(NextPage(next));
             };

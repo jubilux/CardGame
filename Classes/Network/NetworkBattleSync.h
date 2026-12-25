@@ -10,7 +10,7 @@ class NetworkBattleSync {
   void OpenGuest(const std::string& host_ip);
   void Tick();
   void SetReady(int role_id, bool ready);
-  void StartBattle();
+  void StartBattle(Difficulty difficulty = Difficulty::Trial);
   void SubmitAction(CardInstanceId card_id, EntityId target_id, bool end_turn);
   PlayerId LocalPlayerId() const;
   unsigned Revision() const;

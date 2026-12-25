@@ -1270,6 +1270,118 @@ void TestRandomEventsAndBattleIntegration() {
   assert(tested_lighthouse_flow);
 }
 
+// 难度分级（试玩 / 普通 / 困难）与联机纯血量缩放验证
+void TestDifficultyProfilesAndCoopHpScaling() {
+  // 1. 试玩难度与原版数值完全一致，普通/困难严格递增
+  const auto& p_trial = difficulty_config::GetProfile(Difficulty::Trial);
+  const auto& p_normal = difficulty_config::GetProfile(Difficulty::Normal);
+  const auto& p_hard = difficulty_config::GetProfile(Difficulty::Hard);
+  assert(std::string(p_trial.name) == "试玩");
+  assert(std::string(p_normal.name) == "普通");
+  assert(std::string(p_hard.name) == "困难");
+  assert(p_trial.enemy_hp_percent == 100 && p_trial.enemy_damage_percent == 100);
+  assert(p_normal.enemy_hp_percent > p_trial.enemy_hp_percent);
+  assert(p_hard.enemy_hp_percent > p_normal.enemy_hp_percent);
+  assert(p_normal.coop_enemy_hp_percent > 100 &&
+         p_hard.coop_enemy_hp_percent >= p_normal.coop_enemy_hp_percent);
+
+  // 2. 战斗内单机缩放：Boss HP、攻击意图、蓄力打断阈值与变招不重复缩放
+  BattleManager battle;
+  auto make_solo_boss = [](Difficulty d) {
+    BattleSetup s;
+    s.mode = GameMode::SinglePlayer;
+    s.difficulty = d;
+    s.players = {{1, 48, {2, 2, 2, 2, 2}, {1, 2}}};
+    s.enemy_kinds = {BossEnemy::kKind};
+    s.seed = 42;
+    return s;
+  };
+  assert(battle.StartBattle(make_solo_boss(Difficulty::Trial)).IsOk());
+  const auto boss_trial = battle.GetSnapshot().enemies[0];
+  assert(boss_trial.max_hp == 44 && boss_trial.intent.value == 6);
+
+  assert(battle.StartBattle(make_solo_boss(Difficulty::Normal)).IsOk());
+  const auto boss_normal = battle.GetSnapshot().enemies[0];
+  assert(boss_normal.max_hp ==
+         difficulty_config::ScaleEnemyHp(44, true, Difficulty::Normal,
+                                         GameMode::SinglePlayer));
+  assert(boss_normal.max_hp > boss_trial.max_hp);
+  assert(boss_normal.intent.value ==
+         difficulty_config::ScalePercent(6, p_normal.enemy_damage_percent));
+
+  assert(battle.StartBattle(make_solo_boss(Difficulty::Hard)).IsOk());
+  const auto boss_hard = battle.GetSnapshot().enemies[0];
+  assert(boss_hard.max_hp > boss_normal.max_hp);
+  assert(boss_hard.intent.value > boss_normal.intent.value);
+
+  // 3. 引潮祭司预警轮刷新不能重复放大攻击数值
+  {
+    BattleSetup s;
+    s.mode = GameMode::SinglePlayer;
+    s.difficulty = Difficulty::Hard;
+    s.players = {{1, 48, {3, 3, 3, 3, 3}, {1, 2}}};
+    s.enemy_kinds = {TidePriestEnemy::kKind, TideSpawnEnemy::kKind,
+                     TideSpawnEnemy::kKind};
+    assert(battle.StartBattle(s).IsOk());
+    assert(battle.SubmitEndTurn(1).IsOk());  // 进入第 2 轮预警轮
+    const auto priest = battle.GetSnapshot().enemies[0];
+    const int expected_atk =
+        difficulty_config::ScalePercent(4, p_hard.enemy_damage_percent);
+    assert(priest.intent.warning == "下轮献祭");
+    assert(priest.intent.value == expected_atk);
+  }
+
+  // 4. 联机模式仅为对应单机难度的敌人血量缩放，敌人意图伤害与单机保持一致
+  for (Difficulty d : {Difficulty::Normal, Difficulty::Hard}) {
+    BattleSetup solo;
+    solo.mode = GameMode::SinglePlayer;
+    solo.difficulty = d;
+    solo.players = {{1, 48, {}, {1, 2}}};
+    solo.enemy_kinds = {SlimeEnemy::kKind, CultistEnemy::kKind};
+    solo.seed = 99;
+    assert(battle.StartBattle(solo).IsOk());
+    const auto solo_snap = battle.GetSnapshot();
+
+    BattleSetup coop = solo;
+    coop.mode = GameMode::Cooperative;
+    coop.players.push_back({2, 40, {}, {1, 2}});
+    assert(battle.StartBattle(coop).IsOk());
+    const auto coop_snap = battle.GetSnapshot();
+
+    const int coop_pct = difficulty_config::GetProfile(d).coop_enemy_hp_percent;
+    for (std::size_t i = 0; i < solo_snap.enemies.size(); ++i) {
+      assert(coop_snap.enemies[i].max_hp ==
+             difficulty_config::ScalePercent(solo_snap.enemies[i].max_hp,
+                                             coop_pct));
+      assert(coop_snap.enemies[i].intent.value ==
+             solo_snap.enemies[i].intent.value);
+    }
+  }
+
+  // 5. AdventureManager 透传难度至 BattleSetup 且营地回血按难度生效
+  {
+    PlayerSetup hurt{1, 30, {1, 3, 3, 2, 2}, {1, 2}};
+    AdventureManager run(hurt, 48, 12345, MapMode::Classic, Difficulty::Hard);
+    assert(run.DifficultyLevel() == Difficulty::Hard);
+    assert(run.CampHealAmount() == p_hard.camp_heal_amount);
+    BattleSetup s;
+    assert(run.EnterNode(1, s));
+    assert(s.difficulty == Difficulty::Hard);
+    BattleSnapshot win;
+    win.phase = BattlePhase::Victory;
+    win.players.push_back(MakePlayer(1, 30, 48));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(3, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(4, s));
+    assert(!run.ChooseCampHeal(12));  // 困难模式下不接受试玩版 12 回血
+    assert(run.ChooseCampHeal());     // 默认使用当前难度回血量 (8)
+    assert(run.Hero().hp == 30 + p_hard.camp_heal_amount);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -1292,6 +1404,7 @@ int main() {
   TestRealCoopMultiEnemyAndAoe();
   TestProceduralMap10000SeedsAndDeterminism();
   TestRandomEventsAndBattleIntegration();
+  TestDifficultyProfilesAndCoopHpScaling();
   std::cout << "AdventureTest: all unit & 3-module integration assertions passed.\n";
   return 0;
 }

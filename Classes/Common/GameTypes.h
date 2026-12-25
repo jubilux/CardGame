@@ -11,6 +11,7 @@ using RelicId = int;
 using NodeId = int;
 
 enum class GameMode { SinglePlayer, Cooperative };
+enum class Difficulty { Trial, Normal, Hard };
 enum class BattlePhase { Preparing, PlayerTurn, EnemyTurn, Victory, Defeat };
 enum class CardType { Attack, Skill, Power };
 enum class TargetType { Self, AllyOrSelf, SingleEnemy, AllEnemies, NoTarget };
