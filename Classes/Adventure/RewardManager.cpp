@@ -57,4 +57,13 @@ std::vector<RelicId> GetAvailableCampRelics(
   return available;
 }
 
+PotionId GetPotionOffer(unsigned seed, NodeId node_id) {
+  // 首版药水掉落池显式维护：1 = 钢铁药剂，2 = 剧毒药剂，3 = 能量药剂。
+  static constexpr PotionId kV1PotionPool[] = {1, 2, 3};
+  // 使用独立扰动常量，确保药水抽取与选牌、地图序列互不干扰且可复盘。
+  const unsigned mixed =
+      seed ^ (static_cast<unsigned>(node_id + 1) * 0x9E3779B1u) ^ 0x517CC1B7u;
+  return kV1PotionPool[mixed % 3u];
+}
+
 }  // namespace reward_manager

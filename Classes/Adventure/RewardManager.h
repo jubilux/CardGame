@@ -17,4 +17,8 @@ bool TakeCard(CardId chosen, const std::vector<CardId>& offers,
 std::vector<RelicId> GetAvailableCampRelics(
     const std::vector<RelicId>& owned_relics);
 
+// 基于冒险种子与节点编号，使用独立随机序列生成 1 瓶首版药水候选（1=钢铁, 2=剧毒, 3=能量），
+// 不干扰战后选牌序列。
+PotionId GetPotionOffer(unsigned seed, NodeId node_id);
+
 }  // namespace reward_manager

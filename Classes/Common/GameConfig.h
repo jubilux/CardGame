@@ -114,6 +114,7 @@ struct PlayerSetup
 	int hp = 48;
 	std::vector<CardId> deck;
 	std::vector<RelicId> relics = { 1,2 };
+	PotionSlots potions{};
 };
 
 struct BattleSetup

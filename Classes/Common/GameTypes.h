@@ -1,14 +1,21 @@
 #pragma once
-#include<string>
-#include <cstdint> 
+#include <array>
+#include <cstdint>
+#include <string>
 
-using PlayerId = int;    
-using EnemyId = int;        
-using EntityId = int;     
+using PlayerId = int;
+using EnemyId = int;
+using EntityId = int;
 using CardId = int;
-using CardInstanceId = int;  
+using CardInstanceId = int;
 using RelicId = int;
 using NodeId = int;
+using PotionId = int;
+
+namespace config {
+constexpr int kPotionSlotCount = 3;
+}
+using PotionSlots = std::array<PotionId, config::kPotionSlotCount>;
 
 enum class GameMode { SinglePlayer, Cooperative };
 enum class Difficulty { Trial, Normal, Hard, Unscaled };
@@ -35,6 +42,15 @@ struct PlayCardCommand
 {
 	PlayerId player_id = 0;
 	CardInstanceId card_instance_id = 0;
+	EntityId target_id = 0;
+	std::uint32_t sequence_no = 0;
+};
+
+struct UsePotionCommand
+{
+	PlayerId player_id = 0;
+	int slot_index = -1;
+	PotionId potion_id = 0;
 	EntityId target_id = 0;
 	std::uint32_t sequence_no = 0;
 };

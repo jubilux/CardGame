@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "Adventure/AdventureManager.h"
+#include "Adventure/AdventureSceneCommon.h"
 #include "Adventure/EnemyFactory.h"
 #include "Cards/Character.h"
 #include "UI/UIHelper.h"
@@ -29,31 +30,47 @@ struct ElitePreview {
     std::string rules;
 };
 
-ElitePreview PreviewElite(const MapNode& node)
+ElitePreview PreviewElite(const MapNode& node, Difficulty difficulty)
 {
     std::ostringstream rules;
     const int kind = node.enemy_kinds.empty() ? 0 : node.enemy_kinds.front();
     const auto name = enemy_factory::DisplayName(kind);
+    const auto& prof = difficulty_config::GetProfile(difficulty);
+    const auto& elite = prof.elite;
     if (kind == MirrorKnightEnemy::kKind)
     {
-        rules << "偶数轮获得 " << MirrorKnightEnemy::kShell
-              << " 点镜甲，每次击中护盾反伤 " << MirrorKnightEnemy::kReflect
-              << " 点。\n击破护盾可取消 " << MirrorKnightEnemy::kCounter
+        const int shell = difficulty_config::ScalePercent(
+            MirrorKnightEnemy::kShell, elite.block_percent);
+        const int reflect = difficulty_config::ScalePercent(
+            MirrorKnightEnemy::kReflect, elite.damage_percent);
+        const int counter = difficulty_config::ScalePercent(
+            MirrorKnightEnemy::kCounter, elite.damage_percent);
+        rules << "偶数轮获得 " << shell
+              << " 点镜甲，每次击中护盾反伤 " << reflect
+              << " 点。\n击破护盾可取消 " << counter
               << " 点反击。毒伤不触发反伤。";
         return {name, "破盾止反击", rules.str()};
     }
     if (kind == TidePriestEnemy::kKind)
     {
+        const int dbl = difficulty_config::ScalePercent(
+            TidePriestEnemy::kDouble, elite.damage_percent);
+        const int sgl = difficulty_config::ScalePercent(
+            TidePriestEnemy::kSingle, elite.damage_percent);
         rules << "每 " << TidePriestEnemy::kPeriod << " 轮献祭幼体。两只造成 "
-              << TidePriestEnemy::kDouble << " 点，一只 " << TidePriestEnemy::kSingle
+              << dbl << " 点，一只 " << sgl
               << " 点。\n清空幼体可阻止献祭。先杀祭司，幼体仍会攻击。";
         return {name, "阻止献祭", rules.str()};
     }
     if (kind != LurkerEnemy::kKind) {
         return {name, "精英战", "请留意敌人的行动意图。"};
     }
-    rules << "偶数轮重击 " << LurkerEnemy::kCrush
-          << " 点，当轮直伤达 " << LurkerEnemy::kBreakDamage
+    const int crush = difficulty_config::ScalePercent(
+        LurkerEnemy::kCrush, elite.damage_percent);
+    const int brk = difficulty_config::ScalePercent(
+        LurkerEnemy::kBreakDamage, prof.elite_interrupt_percent);
+    rules << "偶数轮重击 " << crush
+          << " 点，当轮直伤达 " << brk
           << " 点可打断。\n护盾吸收与回合毒伤不计。";
     return {name, "打断重击", rules.str()};
 }
@@ -459,8 +476,10 @@ MapSceneData MapScene::BuildDataFromAdventure(
   data.deck_size = adventure.Hero().deck.size();
   data.relic_count = adventure.Hero().relics.size();
   data.seed = adventure.Seed();
+  data.difficulty = adventure.DifficultyLevel();
+  data.camp_heal_amount = adventure.CampHealAmount();
   data.difficulty_name =
-      difficulty_config::GetProfile(adventure.DifficultyLevel()).name;
+      difficulty_config::GetProfile(data.difficulty).name;
   try {
     const auto role = Character::Create(adventure.Hero().character_id);
     if (role && role->Name() != nullptr) {
@@ -502,82 +521,15 @@ bool MapScene::InitWithData(
     const auto origin =
         Director::getInstance()->getVisibleOrigin();
 
-    // =====================================
-    // 1. 默认背景
-    // =====================================
-
-    auto fallback = LayerColor::create(
+    adventure_ui::AddCoverBackground(
+        this,
+        visibleSize,
+        origin,
+        "res/backgrounds/map_harbor.png",
         Color4B(10, 22, 36, 255),
-        visibleSize.width,
-        visibleSize.height);
+        Color4B(3, 10, 22, 42));
 
-    fallback->setPosition(origin);
-
-    addChild(fallback, -20);
-
-    // =====================================
-    // 2. 雾港地图背景
-    // =====================================
-
-    const std::string path =
-        "res/backgrounds/map_harbor.png";
-
-    if (FileUtils::getInstance()->isFileExist(path))
-    {
-        auto background = Sprite::create(path);
-
-        if (background)
-        {
-            const auto size =
-                background->getContentSize();
-
-            if (size.width > 0 &&
-                size.height > 0)
-            {
-                const float scaleX =
-                    visibleSize.width / size.width;
-
-                const float scaleY =
-                    visibleSize.height / size.height;
-
-                const float scale =
-                    std::max(scaleX, scaleY);
-
-                background->setScale(scale);
-
-                background->setPosition(
-                    origin + Vec2(
-                        visibleSize.width * 0.5f,
-                        visibleSize.height * 0.5f));
-
-                addChild(background, -15);
-            }
-        }
-    }
-    else
-    {
-        CCLOG(
-            "Map background missing: %s",
-            path.c_str());
-    }
-
-    // =====================================
-    // 3. 轻微压暗背景
-    // =====================================
-
-    auto mask = LayerColor::create(
-        Color4B(3, 10, 22, 42),
-        visibleSize.width,
-        visibleSize.height);
-
-    mask->setPosition(origin);
-
-    addChild(mask, -10);
-
-    // =====================================
-    // 4. 底部渐变阴影
-    // =====================================
-
+    // 底部渐变阴影
     auto bottomShadow = LayerGradient::create(
         Color4B(3, 8, 18, 0),
         Color4B(3, 8, 18, 225),
@@ -1124,7 +1076,7 @@ void MapScene::BuildMapBoard(
             std::string summary = is_event ? "未知奇遇 · 抉择" : "幽影 · 常规选牌";
             if (node.elite)
             {
-                const auto preview = PreviewElite(node);
+                const auto preview = PreviewElite(node, data_.difficulty);
                 summary = preview.name + " · " + preview.hint;
             }
             const Color4B hint_color =
@@ -1179,10 +1131,12 @@ void MapScene::BuildMapBoard(
 
                     if (data_.route->NodeAt(targetId).elite && callbacks_.on_enter_node)
                     {
-                        const auto preview = PreviewElite(data_.route->NodeAt(targetId));
+                        const auto preview =
+                            PreviewElite(data_.route->NodeAt(targetId), data_.difficulty);
                         std::ostringstream briefing;
-                        briefing << preview.rules << "\n胜利后额外回复 "
-                                 << AdventureManager::kRestHeal << " 点生命或领取遗物。";
+                        briefing << preview.rules
+                                 << "\n胜利后可领取 1 瓶药水，并额外回复 "
+                                 << data_.camp_heal_amount << " 点生命或领取遗物。";
                         ui_helper::ShowConfirmDialog(this, "挑战精英 · " + preview.name,
                             briefing.str(), [enter = callbacks_.on_enter_node, targetId]() {
                                 enter(targetId);

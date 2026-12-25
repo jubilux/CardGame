@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "Adventure/AdventureManager.h"
+#include "Adventure/AdventureSceneCommon.h"
 #include "Cards/CardFactory.h"
 #include "Cards/CardView.h"
 #include "Cards/Relic.h"
@@ -127,6 +127,25 @@ cocos2d::Sprite* CreateRelicAtlasIcon(RelicId relic_id) {
       texture, cocos2d::Rect(x, y, 48.0f, 48.0f));
 }
 
+// 首版药水名称与效果展示兜底表（待成员二合入 Cards/PotionFactory.h 后直接替换为工厂查询）。
+struct PotionMeta {
+  const char* name;
+  const char* description;
+};
+
+PotionMeta DescribePotion(PotionId id) {
+  switch (id) {
+    case 1:
+      return {"钢铁药剂", "战斗中使用：获得 12 点护盾"};
+    case 2:
+      return {"剧毒药剂", "战斗中使用：对单体敌人施加 5 层中毒"};
+    case 3:
+      return {"能量药剂", "战斗中使用：本回合获得 2 点能量"};
+    default:
+      return {"空槽位", "尚未装备药水"};
+  }
+}
+
 }  // namespace
 
 RewardScene* RewardScene::CreateScene(GameSession* /*session*/) {
@@ -138,13 +157,19 @@ RewardScene* RewardScene::CreateScene(GameSession* /*session*/) {
 RewardSceneData RewardScene::BuildDataFromAdventure(
     const AdventureManager& adventure) {
   RewardSceneData data;
-  data.mode = (adventure.Step() == AdventureStep::Camp)
-                  ? RewardSceneMode::CampRest
-                  : RewardSceneMode::CardReward;
+  if (adventure.Step() == AdventureStep::Camp) {
+    data.mode = RewardSceneMode::CampRest;
+  } else if (adventure.Step() == AdventureStep::PotionReward) {
+    data.mode = RewardSceneMode::PotionReward;
+  } else {
+    data.mode = RewardSceneMode::CardReward;
+  }
   data.hp = adventure.Hero().hp;
   data.max_hp = adventure.MaxHp();
   data.camp_heal_amount = adventure.CampHealAmount();
   data.elite = adventure.Route().CurrentNode().elite;
+  data.potion_offer = adventure.CurrentPotionOffer();
+  data.potions = adventure.Hero().potions;
 
   for (CardId card_id : adventure.CurrentRewardOffers()) {
     if (!card_factory::Exists(card_id)) {
@@ -205,130 +230,37 @@ bool RewardScene::InitWithData(
 
     const bool isCamp =
         data_.mode == RewardSceneMode::CampRest;
+    const bool isPotion =
+        data_.mode == RewardSceneMode::PotionReward;
 
-    // =====================================
-    // 1. 默认背景
-    // =====================================
-
-    auto fallback = LayerColor::create(
+    adventure_ui::AddCoverBackground(
+        this,
+        visibleSize,
+        origin,
+        isCamp ? "res/backgrounds/camp.png" : "res/backgrounds/harbor.png",
         Color4B(10, 18, 32, 255),
-        visibleSize.width,
-        visibleSize.height);
-
-    fallback->setPosition(origin);
-
-    addChild(fallback, -20);
-
-    // =====================================
-    // 2. 根据场景选择背景
-    // =====================================
-
-    const std::string path =
-        isCamp
-        ? "res/backgrounds/camp.png"
-        : "res/backgrounds/harbor.png";
-
-    if (FileUtils::getInstance()->isFileExist(path))
-    {
-        auto background = Sprite::create(path);
-
-        if (background)
-        {
-            const auto size =
-                background->getContentSize();
-
-            if (size.width > 0 &&
-                size.height > 0)
-            {
-                const float scaleX =
-                    visibleSize.width / size.width;
-
-                const float scaleY =
-                    visibleSize.height / size.height;
-
-                background->setScale(
-                    std::max(scaleX, scaleY));
-
-                background->setPosition(
-                    origin + Vec2(
-                        visibleSize.width * 0.5f,
-                        visibleSize.height * 0.5f));
-
-                addChild(background, -15);
-            }
-        }
-    }
-    else
-    {
-        CCLOG(
-            "Reward background missing: %s",
-            path.c_str());
-    }
-
-    // =====================================
-    // 3. 暗色遮罩
-    // =====================================
-
-    auto mask = LayerColor::create(
-        Color4B(
-            3,
-            8,
-            18,
-            isCamp ? 30 : 150),
-        visibleSize.width,
-        visibleSize.height);
-
-    mask->setPosition(origin);
-
-    addChild(mask, -10);
-
-    // =====================================
-    // 4. 创建对应界面
-    // =====================================
+        Color4B(3, 8, 18, isCamp ? 30 : 150));
 
     if (isCamp)
     {
-        BuildCampRestView(
-            visibleSize,
-            origin);
+        BuildCampRestView(visibleSize, origin);
+    }
+    else if (isPotion)
+    {
+        BuildPotionRewardView(visibleSize, origin);
     }
     else
     {
-        BuildCardRewardView(
-            visibleSize,
-            origin);
+        BuildCardRewardView(visibleSize, origin);
     }
 
-    // =====================================
-    // 5. 返回菜单按钮
-    // =====================================
-
-    auto menuBtn = ui_helper::CreateButton(
-        "返回菜单",
-        Size(136, 44),
-
-        [this]()
-        {
-            ui_helper::ShowConfirmDialog(
-                this,
-                "返回主菜单",
-                "确定要放弃当前冒险并返回主菜单吗？",
-
-                [this]()
-                {
-                    if (callbacks_.on_return_menu)
-                    {
-                        callbacks_.on_return_menu();
-                    }
-                });
-        });
-
-    menuBtn->setPosition(
-        origin + Vec2(
-            visibleSize.width - 92,
-            visibleSize.height - 42));
-
-    addChild(menuBtn, 10);
+    adventure_ui::CreateReturnMenuButton(
+        this,
+        visibleSize,
+        origin,
+        "确定要放弃当前冒险并返回主菜单吗？",
+        callbacks_.on_return_menu,
+        10);
 
     return true;
 }
@@ -730,32 +662,9 @@ void RewardScene::BuildCampRestView(
     // 2. 切角面板
     // =====================================
 
-    Vec2 points[] =
-    {
-        Vec2(-halfW + 18, halfH),
-        Vec2(halfW - 18, halfH),
-        Vec2(halfW, halfH - 18),
-        Vec2(halfW, -halfH + 18),
-        Vec2(halfW - 18, -halfH),
-        Vec2(-halfW + 18, -halfH),
-        Vec2(-halfW, -halfH + 18),
-        Vec2(-halfW, halfH - 18)
-    };
-
-    frame->drawSolidPoly(
-        points,
-        8,
-        Color4F(
-            0.025f,
-            0.050f,
-            0.085f,
-            0.88f));
-
-    frame->drawPoly(
-        points,
-        8,
-        true,
-        gold);
+    adventure_ui::DrawChamferedPanel(
+        frame, halfW, halfH, 18.0f,
+        Color4F(0.025f, 0.050f, 0.085f, 0.88f), gold, true);
 
     // 标题分隔线
     frame->drawSegment(
@@ -1178,4 +1087,127 @@ void RewardScene::BuildCampRestView(
 
         row->addChild(pickButton, 3);
     }
+}
+
+void RewardScene::BuildPotionRewardView(
+    const cocos2d::Size& visible_size,
+    const cocos2d::Vec2& origin)
+{
+    const float centerX = origin.x + visible_size.width * 0.5f;
+    const float centerY = origin.y + visible_size.height * 0.5f;
+    const Color4F accent(0.32f, 0.85f, 0.72f, 0.95f);
+
+    auto panel = Node::create();
+    panel->setPosition(Vec2(centerX, centerY));
+    addChild(panel, 3);
+
+    auto frame = DrawNode::create();
+    adventure_ui::DrawChamferedPanel(
+        frame, 420.0f, 275.0f, 18.0f,
+        Color4F(0.03f, 0.07f, 0.11f, 0.92f), accent, true);
+    frame->drawSegment(Vec2(-360, 155), Vec2(360, 155), 0.9f, accent);
+    panel->addChild(frame, 0);
+
+    const auto offered = DescribePotion(data_.potion_offer);
+    const bool has_empty = std::any_of(
+        data_.potions.begin(), data_.potions.end(),
+        [](PotionId id) { return id == 0; });
+
+    auto title = ui_helper::CreateLabel(
+        "精英药水战利品", 34, Color4B(140, 245, 215, 255));
+    title->setPosition(Vec2(0, 224));
+    panel->addChild(title, 2);
+
+    auto subtitle = ui_helper::CreateLabel(
+        has_empty ? "选择任意空槽位收下药水，或放弃进入哨站补给"
+                  : "药水槽已满：点击任一槽位确认替换，或放弃新药水",
+        16, Color4B(205, 224, 236, 255));
+    subtitle->setPosition(Vec2(0, 182));
+    panel->addChild(subtitle, 2);
+
+    auto offerName = ui_helper::CreateLabel(
+        std::string("获得候选：") + offered.name + "  —  " + offered.description,
+        19, Color4B(255, 224, 150, 255));
+    offerName->setPosition(Vec2(0, 118));
+    panel->addChild(offerName, 2);
+
+    for (int slot = 0; slot < config::kPotionSlotCount; ++slot)
+    {
+        const PotionId existing = data_.potions[static_cast<std::size_t>(slot)];
+        const auto existing_meta = DescribePotion(existing);
+        const float x = (static_cast<float>(slot) - 1.0f) * 250.0f;
+        const bool can_pick = (existing == 0) || !has_empty;
+
+        auto cardDraw = DrawNode::create();
+        cardDraw->drawSolidRect(
+            Vec2(x - 108, -118), Vec2(x + 108, 66),
+            Color4F(0.06f, 0.11f, 0.17f, 0.95f));
+        cardDraw->drawRect(
+            Vec2(x - 108, -118), Vec2(x + 108, 66),
+            can_pick ? accent : Color4F(0.40f, 0.45f, 0.52f, 0.70f));
+        panel->addChild(cardDraw, 1);
+
+        auto slotTitle = ui_helper::CreateLabel(
+            "槽位 " + std::to_string(slot + 1) + " · " + existing_meta.name,
+            17, existing == 0 ? Color4B(145, 240, 200, 255)
+                              : Color4B(255, 214, 140, 255));
+        slotTitle->setPosition(Vec2(x, 34));
+        panel->addChild(slotTitle, 2);
+
+        auto slotDesc = ui_helper::CreateLabel(
+            existing_meta.description, 13.5f, Color4B(205, 220, 232, 255));
+        slotDesc->setDimensions(196, 62);
+        slotDesc->setPosition(Vec2(x, -16));
+        panel->addChild(slotDesc, 2);
+
+        const std::string btn_label =
+            existing == 0 ? "放入空槽" : (has_empty ? "请优先选空槽" : "替换此槽");
+        auto btn = ui_helper::CreateButton(
+            btn_label, Size(176, 42),
+            [this, slot, existing, has_empty, offered, existing_meta]() {
+                if (has_empty && existing != 0)
+                {
+                    ui_helper::ShowToast(this, "仍有空槽位，请先放入空槽", true);
+                    return;
+                }
+                if (!has_empty && existing != 0)
+                {
+                    ui_helper::ShowConfirmDialog(
+                        this,
+                        "确认替换药水",
+                        std::string("确定用「") + offered.name + "」替换槽位 " +
+                            std::to_string(slot + 1) + " 中的「" +
+                            existing_meta.name + "」吗？",
+                        [this, slot]() {
+                            ui_helper::PlaySfx(kCardPickSfxPath);
+                            if (callbacks_.on_take_potion)
+                            {
+                                callbacks_.on_take_potion(slot);
+                            }
+                        });
+                    return;
+                }
+                ui_helper::PlaySfx(kCardPickSfxPath);
+                if (callbacks_.on_take_potion)
+                {
+                    callbacks_.on_take_potion(slot);
+                }
+            });
+        if (!can_pick)
+        {
+            btn->setOpacity(145);
+        }
+        btn->setPosition(Vec2(x, -82));
+        panel->addChild(btn, 3);
+    }
+
+    auto skipBtn = ui_helper::CreateButton(
+        "放弃药水", Size(210, 50), [this]() {
+            if (callbacks_.on_skip_potion)
+            {
+                callbacks_.on_skip_potion();
+            }
+        });
+    skipBtn->setPosition(Vec2(0, -210));
+    panel->addChild(skipBtn, 3);
 }

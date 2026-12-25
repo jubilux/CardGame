@@ -42,6 +42,9 @@ struct ResultSceneData
     // 使用的角色名称
     std::string character_name;
 
+    // 当前难度名称（单人冒险展示）
+    std::string difficulty_name;
+
     // 最终遗物数量
     std::size_t relic_count = 0;
 };

@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "Adventure/AdventureManager.h"
+#include "Adventure/AdventureSceneCommon.h"
 #include "UI/UIHelper.h"
 
 EventScene* EventScene::CreateScene(GameSession* /*session*/) {
@@ -49,25 +50,10 @@ bool EventScene::InitWithData(const EventSceneData& data,
   const float cx = origin.x + visible_size.width * 0.5f;
   const float cy = origin.y + visible_size.height * 0.5f;
 
-  // 背景底图（复用营地雾港场景）+ 暗色遮罩保证文字清晰。
-  if (cocos2d::FileUtils::getInstance()->isFileExist(
-          "res/backgrounds/camp.png")) {
-    if (auto* bg = cocos2d::Sprite::create("res/backgrounds/camp.png")) {
-      const auto sz = bg->getContentSize();
-      if (sz.width > 0.0f && sz.height > 0.0f) {
-        bg->setScale(std::max(visible_size.width / sz.width,
-                              visible_size.height / sz.height));
-      }
-      bg->setPosition(cocos2d::Vec2(cx, cy));
-      addChild(bg, 0);
-    }
-  }
+  adventure_ui::AddCoverBackground(
+      this, visible_size, origin, "res/backgrounds/camp.png",
+      cocos2d::Color4B(10, 18, 32, 255), cocos2d::Color4B(8, 13, 23, 198));
   auto* overlay = cocos2d::DrawNode::create();
-  overlay->drawSolidRect(
-      origin,
-      cocos2d::Vec2(origin.x + visible_size.width,
-                    origin.y + visible_size.height),
-      cocos2d::Color4F(0.03f, 0.05f, 0.09f, 0.78f));
 
   // 中央事件卷轴面板
   constexpr float kPanelW = 840.0f;
@@ -147,17 +133,8 @@ bool EventScene::InitWithData(const EventSceneData& data,
     addChild(btn, 2);
   }
 
-  auto* menu_btn = ui_helper::CreateButton(
-      "返回菜单", cocos2d::Size(136.0f, 42.0f), [this]() {
-        ui_helper::ShowConfirmDialog(
-            this, "返回主菜单", "确定要离开当前冒险并返回主菜单吗？", [this]() {
-              if (callbacks_.on_return_menu) {
-                callbacks_.on_return_menu();
-              }
-            });
-      });
-  menu_btn->setPosition(cocos2d::Vec2(origin.x + visible_size.width - 92.0f,
-                                      origin.y + visible_size.height - 42.0f));
-  addChild(menu_btn, 3);
+  adventure_ui::CreateReturnMenuButton(
+      this, visible_size, origin, "确定要离开当前冒险并返回主菜单吗？",
+      callbacks_.on_return_menu, 3);
   return true;
 }

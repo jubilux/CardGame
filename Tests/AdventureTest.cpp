@@ -745,6 +745,17 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       }
       assert(run.CurrentRewardOffers().empty() && !run.SkipReward());
       if (branch2 == 6) {
+        assert(run.Step() == AdventureStep::PotionReward &&
+               run.CurrentPotionOffer() >= 1 && run.CurrentPotionOffer() <= 3);
+        assert(!run.EnterNode(7, setup) && !run.ChooseCampHeal());
+        if (branch1 == 1) {
+          assert(run.TakePotion(0));
+          assert(run.Hero().potions[0] >= 1 && run.Hero().potions[1] == 0);
+        } else {
+          assert(run.SkipPotion());
+          assert(run.Hero().potions == (PotionSlots{0, 0, 0}));
+        }
+        assert(!run.SkipPotion() && run.CurrentPotionOffer() == 0);
         assert(run.Step() == AdventureStep::Camp && !run.EnterNode(7, setup));
         assert(!run.ChooseCampHeal(99) && !run.ChooseCampRelic(3));
         if (branch1 == 1) {
@@ -939,6 +950,10 @@ void TestFullHealthRest() {
       if (node != 4) {
         run.FinishBattle(win);
         assert(run.SkipReward());
+      }
+      if (node == 6) {
+        assert(run.Step() == AdventureStep::PotionReward);
+        assert(run.SkipPotion());
       }
       if (node == 4 || node == 6) {
         assert(run.ChooseCampHeal() == exhausted);
@@ -1246,17 +1261,18 @@ void TestRandomEventsAndBattleIntegration() {
       assert(battle.StartBattle(first_battle).IsOk());
       const auto snap = battle.GetSnapshot();
       assert(!snap.enemies.empty());
+      const auto tier_of = [](int kind) {
+        if (kind == BossEnemy::kKind) return EnemyTier::Boss;
+        if (enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind) {
+          return EnemyTier::Elite;
+        }
+        return EnemyTier::Mob;
+      };
       for (std::size_t i = 0; i < snap.enemies.size(); ++i) {
         const int kind = first_battle.enemy_kinds[i];
         const auto base_enemy = enemy_factory::Create(kind);
-        const EnemyTier tier =
-            (kind == BossEnemy::kKind)
-                ? EnemyTier::Boss
-                : ((enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind)
-                       ? EnemyTier::Elite
-                       : EnemyTier::Mob);
         const int expected_hp = difficulty_config::ScaleEnemyHp(
-            base_enemy->MaxHp(), tier, first_battle.difficulty,
+            base_enemy->MaxHp(), tier_of(kind), first_battle.difficulty,
             first_battle.mode, 20);
         assert(snap.enemies[i].max_hp == expected_hp);
         assert(snap.enemies[i].hp == expected_hp);
@@ -1270,14 +1286,9 @@ void TestRandomEventsAndBattleIntegration() {
       for (std::size_t i = 0; i < normal_snap.enemies.size(); ++i) {
         const int kind = normal_setup.enemy_kinds[i];
         const auto base_enemy = enemy_factory::Create(kind);
-        const EnemyTier tier =
-            (kind == BossEnemy::kKind)
-                ? EnemyTier::Boss
-                : ((enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind)
-                       ? EnemyTier::Elite
-                       : EnemyTier::Mob);
         assert(normal_snap.enemies[i].max_hp ==
-               difficulty_config::ScaleEnemyHp(base_enemy->MaxHp(), tier,
+               difficulty_config::ScaleEnemyHp(base_enemy->MaxHp(),
+                                               tier_of(kind),
                                                normal_setup.difficulty,
                                                normal_setup.mode, 0));
       }
@@ -1409,6 +1420,84 @@ void TestDifficultyProfilesAndCoopHpScaling() {
   }
 }
 
+// 药水契约（成员三验收项）：跨战槽位保持、空槽优先、满槽替换、放弃与幂等保护
+void TestPotionRewardAndCrossBattleInventory() {
+  // 1. 独立种子可复盘且不干扰选牌序列
+  const auto cards_before = reward_manager::GetCardOffers(12345, 6);
+  const PotionId p1 = reward_manager::GetPotionOffer(12345, 6);
+  const PotionId p2 = reward_manager::GetPotionOffer(12345, 6);
+  assert(p1 >= 1 && p1 <= 3 && p1 == p2);
+  assert(reward_manager::GetCardOffers(12345, 6) == cards_before);
+
+  // 2. 跨战斗用例：{1, 2, 2} 消耗下标 1 后回传 {1, 0, 2}，精英后空槽优先/跳过保留原槽位
+  {
+    PlayerSetup hero{1, 40, {1, 3, 3, 2, 2}, {1, 2}, {1, 2, 2}};
+    AdventureManager run(hero, 47, 12345, MapMode::Classic);
+    BattleSetup s;
+    assert(run.EnterNode(1, s));
+    assert(s.players[0].potions == (PotionSlots{1, 2, 2}));
+    BattleSnapshot win;
+    win.phase = BattlePhase::Victory;
+    win.players.push_back(MakePlayer(1, 38, 47));
+    win.players[0].potions = {1, 0, 2};  // 模拟战斗中消耗了 1 号槽
+    run.FinishBattle(win);
+    assert(run.Hero().potions == (PotionSlots{1, 0, 2}));
+    assert(run.SkipReward());
+    assert(run.EnterNode(3, s));
+    assert(s.players[0].potions == (PotionSlots{1, 0, 2}));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(4, s));
+    assert(run.ChooseCampRelic(3));
+    assert(run.EnterNode(6, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.Step() == AdventureStep::PotionReward);
+    const PotionId offer = run.CurrentPotionOffer();
+    assert(offer >= 1 && offer <= 3);
+    // 有空槽（下标 1）时，拒绝覆盖已有药水的 0/2 号槽及越界下标，且无副作用
+    assert(!run.TakePotion(-1));
+    assert(!run.TakePotion(3));
+    assert(!run.TakePotion(0));
+    assert(!run.TakePotion(2));
+    assert(run.Step() == AdventureStep::PotionReward);
+    assert(run.Hero().potions == (PotionSlots{1, 0, 2}));
+    // 放弃后进入 Camp 且下一战仍保持 {1, 0, 2}
+    assert(run.SkipPotion());
+    assert(!run.SkipPotion() && !run.TakePotion(1));
+    assert(run.Step() == AdventureStep::Camp);
+    assert(run.ChooseCampHeal());
+    assert(run.EnterNode(7, s));
+    assert(s.players[0].potions == (PotionSlots{1, 0, 2}));
+  }
+
+  // 3. 满槽替换用例：{1, 2, 3} 满槽时允许替换指定槽位
+  {
+    PlayerSetup hero{1, 40, {1, 3, 3, 2, 2}, {1, 2}, {1, 2, 3}};
+    AdventureManager run(hero, 47, 54321, MapMode::Classic);
+    BattleSetup s;
+    BattleSnapshot win;
+    win.phase = BattlePhase::Victory;
+    win.players.push_back(MakePlayer(1, 40, 47));
+    win.players[0].potions = {1, 2, 3};
+    assert(run.EnterNode(1, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(3, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(4, s));
+    assert(run.ChooseCampRelic(3));
+    assert(run.EnterNode(6, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    const PotionId offer = run.CurrentPotionOffer();
+    assert(run.TakePotion(1));
+    assert(run.Hero().potions == (PotionSlots{1, offer, 3}));
+    assert(run.Step() == AdventureStep::Camp);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -1432,6 +1521,7 @@ int main() {
   TestProceduralMap10000SeedsAndDeterminism();
   TestRandomEventsAndBattleIntegration();
   TestDifficultyProfilesAndCoopHpScaling();
+  TestPotionRewardAndCrossBattleInventory();
   std::cout << "AdventureTest: all unit & 3-module integration assertions passed.\n";
   return 0;
 }

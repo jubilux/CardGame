@@ -67,6 +67,10 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
             if (!gear.relics.Add(relic)) return invalid;
         }
         player.relics = gear.relics.Ids();
+        for (PotionId potion : input.potions) {
+            if (potion < 0) return invalid;
+        }
+        player.potions = input.potions;
 
         const auto deck = input.deck.empty() ? gear.role->StarterDeck() : input.deck;
         std::vector<CardSnapshot> batch;

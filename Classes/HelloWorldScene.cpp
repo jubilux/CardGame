@@ -1845,6 +1845,7 @@ namespace
 
             case AdventureStep::Camp:
             case AdventureStep::Reward:
+            case AdventureStep::PotionReward:
             {
                 RewardSceneCallbacks cb;
 
@@ -1875,6 +1876,22 @@ namespace
                 cb.on_camp_relic = [run](RelicId id)
                     {
                         if (run->ChooseCampRelic(id))
+                        {
+                            Go(NextPage(run));
+                        }
+                    };
+
+                cb.on_take_potion = [run](int slot)
+                    {
+                        if (run->TakePotion(slot))
+                        {
+                            Go(NextPage(run));
+                        }
+                    };
+
+                cb.on_skip_potion = [run]()
+                    {
+                        if (run->SkipPotion())
                         {
                             Go(NextPage(run));
                         }

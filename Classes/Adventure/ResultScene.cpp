@@ -1,12 +1,12 @@
 #include "Adventure/ResultScene.h"
 
 #include <algorithm>
-#include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
-#include <stdexcept>
 
 #include "Adventure/AdventureManager.h"
+#include "Adventure/AdventureSceneCommon.h"
 #include "Cards/Character.h"
 #include "UI/UIHelper.h"
 
@@ -46,68 +46,15 @@ namespace
         const Size& visibleSize,
         const Vec2& origin)
     {
-        // 默认底色
-        auto fallback = LayerColor::create(
+        adventure_ui::AddCoverBackground(
+            scene,
+            visibleSize,
+            origin,
+            victory ? "res/backgrounds/map_harbor.png"
+                    : "res/backgrounds/harbor.png",
             Color4B(8, 15, 26, 255),
-            visibleSize.width,
-            visibleSize.height);
-
-        fallback->setPosition(origin);
-
-        scene->addChild(fallback, -20);
-
-        const std::string path =
-            victory
-            ? "res/backgrounds/map_harbor.png"
-            : "res/backgrounds/harbor.png";
-
-        if (FileUtils::getInstance()->isFileExist(path))
-        {
-            auto background = Sprite::create(path);
-
-            if (background)
-            {
-                const auto size =
-                    background->getContentSize();
-
-                if (size.width > 0 &&
-                    size.height > 0)
-                {
-                    const float scale =
-                        std::max(
-                            visibleSize.width / size.width,
-                            visibleSize.height / size.height);
-
-                    background->setScale(scale);
-
-                    background->setPosition(
-                        origin + Vec2(
-                            visibleSize.width * 0.5f,
-                            visibleSize.height * 0.5f));
-
-                    // 失败时背景降低亮度
-                    if (!victory)
-                    {
-                        background->setColor(
-                            Color3B(160, 155, 170));
-                    }
-
-                    scene->addChild(background, -15);
-                }
-            }
-        }
-
-        // 胜利与失败使用不同颜色的遮罩
-        auto mask = LayerColor::create(
-            victory
-            ? Color4B(5, 12, 24, 100)
-            : Color4B(24, 5, 12, 155),
-            visibleSize.width,
-            visibleSize.height);
-
-        mask->setPosition(origin);
-
-        scene->addChild(mask, -10);
+            victory ? Color4B(5, 12, 24, 100) : Color4B(24, 5, 12, 155),
+            victory ? Color3B::WHITE : Color3B(160, 155, 170));
 
         // 底部渐变
         auto gradient = LayerGradient::create(
@@ -163,6 +110,9 @@ ResultSceneData ResultScene::BuildDataFromAdventure(
     data.character_id = hero.character_id;
 
     data.seed = adventure.Seed();
+
+    data.difficulty_name =
+        difficulty_config::GetProfile(adventure.DifficultyLevel()).name;
 
     data.final_node_title = adventure.Route().CurrentNode().title;
 
@@ -463,55 +413,12 @@ bool ResultScene::InitWithData(
     // 5. 金属切角边框
     // =====================================
 
-    Vec2 points[] =
-    {
-        Vec2(-halfW + 20, halfH),
-        Vec2(halfW - 20, halfH),
-        Vec2(halfW, halfH - 20),
-        Vec2(halfW, -halfH + 20),
-        Vec2(halfW - 20, -halfH),
-        Vec2(-halfW + 20, -halfH),
-        Vec2(-halfW, -halfH + 20),
-        Vec2(-halfW, halfH - 20)
-    };
-
-    frame->drawSolidPoly(
-        points,
-        8,
-        Color4F(
-            0.025f,
-            0.045f,
-            0.075f,
-            0.91f));
-
-    frame->drawPoly(
-        points,
-        8,
-        true,
-        accent);
-
-    // 内层装饰边框
-    Vec2 innerPoints[] =
-    {
-        Vec2(-halfW + 24, halfH - 6),
-        Vec2(halfW - 24, halfH - 6),
-        Vec2(halfW - 6, halfH - 24),
-        Vec2(halfW - 6, -halfH + 24),
-        Vec2(halfW - 24, -halfH + 6),
-        Vec2(-halfW + 24, -halfH + 6),
-        Vec2(-halfW + 6, -halfH + 24),
-        Vec2(-halfW + 6, halfH - 24)
-    };
-
-    frame->drawPoly(
-        innerPoints,
-        8,
-        true,
-        Color4F(
-            accent.r,
-            accent.g,
-            accent.b,
-            0.35f));
+    adventure_ui::DrawChamferedPanel(
+        frame, halfW, halfH, 20.0f,
+        Color4F(0.025f, 0.045f, 0.075f, 0.91f), accent, true);
+    adventure_ui::DrawChamferedPanel(
+        frame, halfW - 6.0f, halfH - 6.0f, 18.0f,
+        Color4F::BLACK, Color4F(accent.r, accent.g, accent.b, 0.35f), false);
 
     // 标题分隔线
     frame->drawSegment(
@@ -668,7 +575,9 @@ bool ResultScene::InitWithData(
         "游戏模式",
         data_.is_coop
         ? "双人合作"
-        : "单人冒险",
+        : (data_.difficulty_name.empty()
+               ? "单人冒险"
+               : ("单人冒险 · " + data_.difficulty_name)),
         130,
         Color4B(220, 235, 250, 255));
 

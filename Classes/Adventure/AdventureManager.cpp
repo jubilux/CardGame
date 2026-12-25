@@ -139,13 +139,17 @@ void AdventureManager::FinishBattle(const BattleSnapshot& result) {
     return;
   }
   hero_.hp = std::clamp(result.players[0].hp, 0, max_hp_);
+  // 完整回写战斗后的药水库存（包含空槽），保持槽位下标不移位。
+  hero_.potions = result.players[0].potions;
   if (result.phase == BattlePhase::Defeat || hero_.hp <= 0) {
     current_offers_.clear();
+    current_potion_offer_ = 0;
     step_ = AdventureStep::Lost;
     return;
   }
   if (map_.CurrentNode().type == NodeType::Boss) {
     current_offers_.clear();
+    current_potion_offer_ = 0;
     step_ = AdventureStep::Won;
     return;
   }
@@ -173,7 +177,43 @@ bool AdventureManager::SkipReward() {
   return true;
 }
 
+bool AdventureManager::TakePotion(int slot_index) {
+  if (step_ != AdventureStep::PotionReward || current_potion_offer_ <= 0) {
+    return false;
+  }
+  if (slot_index < 0 || slot_index >= config::kPotionSlotCount) {
+    return false;
+  }
+  const auto slot = static_cast<std::size_t>(slot_index);
+  const bool has_empty =
+      std::any_of(hero_.potions.begin(), hero_.potions.end(),
+                  [](PotionId id) { return id == 0; });
+  // 契约约定：有空槽时仅允许放入空槽，满槽时才允许替换指定槽位。
+  if (has_empty && hero_.potions[slot] != 0) {
+    return false;
+  }
+  hero_.potions[slot] = current_potion_offer_;
+  current_potion_offer_ = 0;
+  step_ = AdventureStep::Camp;
+  return true;
+}
+
+bool AdventureManager::SkipPotion() {
+  if (step_ != AdventureStep::PotionReward || current_potion_offer_ <= 0) {
+    return false;
+  }
+  current_potion_offer_ = 0;
+  step_ = AdventureStep::Camp;
+  return true;
+}
+
 void AdventureManager::FinishCardReward() {
   current_offers_.clear();
-  step_ = map_.CurrentNode().elite ? AdventureStep::Camp : AdventureStep::Map;
+  if (map_.CurrentNode().elite) {
+    current_potion_offer_ =
+        reward_manager::GetPotionOffer(seed_, map_.CurrentNode().id);
+    step_ = AdventureStep::PotionReward;
+    return;
+  }
+  step_ = AdventureStep::Map;
 }

@@ -11,7 +11,16 @@
 #include "Common/GameConfig.h"
 #include "Common/GameTypes.h"
 
-enum class AdventureStep { Map, Battle, Camp, Reward, Won, Lost, Event };
+enum class AdventureStep {
+  Map,
+  Battle,
+  Camp,
+  Reward,
+  Won,
+  Lost,
+  Event,
+  PotionReward
+};
 
 // 单机冒险战役状态机：
 // 负责维护第 1 章分支进度、角色跨战生命值、永久牌组、遗物、随机事件与随机种子，
@@ -36,6 +45,9 @@ class AdventureManager {
   const PlayerSetup& Hero() const { return hero_; }
   const std::vector<CardId>& CurrentRewardOffers() const {
     return current_offers_;
+  }
+  PotionId CurrentPotionOffer() const {
+    return step_ == AdventureStep::PotionReward ? current_potion_offer_ : 0;
   }
   const std::optional<EventSnapshot>& CurrentEvent() const {
     return active_event_;
@@ -62,9 +74,13 @@ class AdventureManager {
   // 战斗结束后同步剩余生命并根据胜负与节点类型推进状态机。
   void FinishBattle(const BattleSnapshot& result);
 
-  // 选牌和跳过都结束本次选牌，精英战随后进入补给阶段。
+  // 选牌和跳过都结束本次选牌，精英战随后进入药水奖励阶段。
   bool TakeRewardCard(CardId id);
   bool SkipReward();
+
+  // 药水奖励阶段：有空槽时仅允许放入空槽，满槽时替换指定槽位；放弃则保留原库存。
+  bool TakePotion(int slot_index);
+  bool SkipPotion();
 
  private:
   void FinishCardReward();
@@ -76,6 +92,7 @@ class AdventureManager {
   Difficulty difficulty_ = Difficulty::Trial;
   AdventureStep step_ = AdventureStep::Map;
   std::vector<CardId> current_offers_;
+  PotionId current_potion_offer_ = 0;
   std::optional<EventSnapshot> active_event_;
   int pending_enemy_hp_penalty_percent_ = 0;
 };
