@@ -66,7 +66,7 @@ const std::vector<int>& MidBattleEnemies(std::uint32_t pick) {
   static const std::array<std::vector<int>, 3> kPool = {{
       {SlimeEnemy::kKind, CultistEnemy::kKind},
       {WraithEnemy::kKind},
-      {CultistEnemy::kKind, CultistEnemy::kKind},
+      {SlimeEnemy::kKind, WraithEnemy::kKind},
   }};
   return kPool[pick % kPool.size()];
 }
@@ -178,7 +178,7 @@ std::vector<MapNode> BuildProceduralCandidate(unsigned seed) {
   static const std::array<const char*, 3> kL1Names = {
       "盐雾矿坑", "古旧钟楼", "沉锚栈桥"};
   const int l1_event_lane =
-      (l1_count == 3 || rng.Chance(55)) ? rng.Range(0, l1_count - 1) : -1;
+      (l1_count == 3 && rng.Chance(40)) ? rng.Range(0, l1_count - 1) : -1;
   for (int lane = 0; lane < l1_count; ++lane) {
     if (lane == l1_event_lane) {
       push_node(1, lane, "迷雾奇遇", NodeType::Event, {}, false);
@@ -190,8 +190,8 @@ std::vector<MapNode> BuildProceduralCandidate(unsigned seed) {
 
   static const std::array<const char*, 3> kL2Names = {
       "潮汐港湾", "礁石水道", "破损船坞"};
-  const int l2_event_lane =
-      (l1_event_lane < 0 || rng.Chance(55)) ? rng.Range(0, l2_count - 1) : -1;
+  // 第 2 层必含 1 个随机奇遇分支，保证任意随机种子都有奇遇体验且与经典图战斗密度接近。
+  const int l2_event_lane = rng.Range(0, l2_count - 1);
   for (int lane = 0; lane < l2_count; ++lane) {
     if (lane == l2_event_lane) {
       push_node(2, lane, "暗礁奇遇", NodeType::Event, {}, false);
@@ -212,8 +212,6 @@ std::vector<MapNode> BuildProceduralCandidate(unsigned seed) {
     if (lane == elite_lane) {
       push_node(4, lane, "守望哨站", NodeType::Battle,
                 WatchPostEnemies(seed + static_cast<unsigned>(lane)), true);
-    } else if (l4_count == 3 && rng.Chance(40)) {
-      push_node(4, lane, "诡谲遗迹", NodeType::Event, {}, false);
     } else {
       push_node(4, lane, (lane == 0 ? "废弃仓库" : "旧灯塔廊"),
                 NodeType::Battle, {WraithEnemy::kKind}, false);

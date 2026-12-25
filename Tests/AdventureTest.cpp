@@ -319,7 +319,7 @@ void TestEliteBattle() {
   assert(std::none_of(events.begin(), events.end(), [](const BattleEvent& event) {
     return event.type == BattleEventType::EnemyAction && event.source_id == 101;
   }));
-  assert(s.players[0].hp == 12);  // 两次普通攻击，仅一只成功重击。
+  assert(s.players[0].hp == 11);  // 47 - 36（两次普通攻击，仅一只成功重击）。
   assert(s.enemies[0].intent.value == 6 && s.enemies[0].intent.interrupt.threshold == 0);
 
   // 击杀优先。首轮 24 点直伤后，次轮直接击杀不会再产生打断日志。
@@ -381,21 +381,21 @@ void TestMirrorKnight() {
   start();
   PlayAt(battle, 1, 101);
   auto s = battle.GetSnapshot();
-  assert(s.enemies[0].block == 2 && s.players[0].hp == 37);
+  assert(s.enemies[0].block == 2 && s.players[0].hp == 36);
   PlayAt(battle, 1, 101);
   s = battle.GetSnapshot();
   assert(s.enemies[0].intent.skip_action && s.enemies[0].block == 0);
-  assert(s.enemies[0].hp == 42 && s.players[0].hp == 34);
+  assert(s.enemies[0].hp == 42 && s.players[0].hp == 33);
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 34);
+  assert(battle.GetSnapshot().players[0].hp == 33);
   assert(battle.GetSnapshot().enemies[0].intent.value == 8);
 
-  // 先格挡再重击，只触发一次反伤，护盾吸收后剩 4。
+  // 先格挡再重击，只触发一次反伤，护盾吸收后剩 3（战士防御被动 +1 → 6 盾 - 3 反伤 = 3）。
   start();
   PlayAt(battle, 3, 1);
   PlayAt(battle, 2, 101);
   s = battle.GetSnapshot();
-  assert(s.players[0].hp == 40 && s.players[0].block == 4);
+  assert(s.players[0].hp == 39 && s.players[0].block == 3);
   assert(s.enemies[0].intent.skip_action);
 
   // 毒伤既不反弹也不能破盾，清盾步骤不能被误判为主动破盾。
@@ -403,7 +403,7 @@ void TestMirrorKnight() {
   PlayAt(battle, 5, 101);
   assert(battle.SubmitEndTurn(1).IsOk());
   s = battle.GetSnapshot();
-  assert(s.players[0].hp == 26 && s.enemies[0].hp == 43);
+  assert(s.players[0].hp == 25 && s.enemies[0].hp == 43);
 
   setup.players[0].hp = 11;
   start();
@@ -449,7 +449,7 @@ void TestRitualAndSpawn() {
     assert(battle.SubmitEndTurn(1).IsOk());
     assert(battle.SubmitEndTurn(1).IsOk());
     const auto s = battle.GetSnapshot();
-    assert(s.round == 3 && s.players[0].hp == 28);
+    assert(s.round == 3 && s.players[0].hp == 27);
     assert(s.enemies[0].intent.value == 18 && s.enemies[0].intent.sacrifices.size() == 2);
     assert(s.enemies[1].intent.skip_action && s.enemies[2].intent.skip_action);
   };
@@ -463,7 +463,7 @@ void TestRitualAndSpawn() {
     assert(preview.value == damage && preview.skip_action == (kills == 2));
     assert(battle.SubmitEndTurn(1).IsOk());
     const auto s = battle.GetSnapshot();
-    assert(s.players[0].hp == 28 - damage);
+    assert(s.players[0].hp == 27 - damage);
     assert(s.enemies[1].hp == 0 && s.enemies[2].hp == 0);
     assert(s.round == 4 && s.enemies[0].intent.value == 4);
     const auto events = battle.TakeEvents();
@@ -482,18 +482,19 @@ void TestRitualAndSpawn() {
   auto s = battle.GetSnapshot();
   assert(s.enemies[0].hp == 0 && !s.enemies[1].intent.skip_action);
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 22);
+  assert(battle.GetSnapshot().players[0].hp == 21);
 
   // 祭司排在幼体之前，对比献祭轮 9 层毒未致死和 12 层毒致死。
-  setup.players = {{1, 48, {5, 5, 5, 5, 5}, {}}};
+  setup.players = {{1, 47, {5, 5, 5, 5, 5}, {}}};
   start();
   for (int i = 0; i < 3; ++i) {
     PlayAt(battle, 5, 102);
   }
   // 9 层毒后还剩 1 HP，仍可献祭。
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 10);
+  assert(battle.GetSnapshot().players[0].hp == 9);
   setup.players[0].character_id = 2;
+  setup.players[0].hp = 45;
   assert(battle.StartBattle(setup).IsOk());
   assert(battle.SubmitEndTurn(1).IsOk());
   assert(battle.SubmitEndTurn(1).IsOk());
@@ -501,7 +502,7 @@ void TestRitualAndSpawn() {
     PlayAt(battle, 5, 102);
   }
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 9);  // 40 - 20 - 11
+  assert(battle.GetSnapshot().players[0].hp == 14);  // 45 - 20 - 11
 }
 
 void TestRitualWarning() {
@@ -650,7 +651,7 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       assert(run.Seed() == seed);
       assert(run.Hero().deck.size() == 10);
       assert(run.Hero().relics == (std::vector<RelicId>{1, 2}));
-      assert(run.MaxHp() == (role_id == 1 ? 48 : 40));
+      assert(run.MaxHp() == (role_id == 1 ? 47 : 45));
 
       BattleSetup setup;
       // 拒绝跳关与非法营地/奖励调用
@@ -883,11 +884,11 @@ void TestRealBattleBossMidTurnEnrage() {
   assert(snap.enemies[0].intent.type == IntentType::BuffAttack &&
          snap.enemies[0].intent.value == 10);
 
-  // 结束回合：Boss 实际打出刷新后的 10 点伤害（开场 4 盾抵扣后扣 6 HP → 42/48）
+  // 结束回合：Boss 实际打出刷新后的 10 点伤害（开场 4 盾抵扣后扣 6 HP → 41/47）
   assert(battle.SubmitEndTurn(1).IsOk());
   snap = battle.GetSnapshot();
   assert(snap.round == 2);
-  assert(snap.players[0].hp == 42);
+  assert(snap.players[0].hp == 41);
 }
 
 void TestCoopBossTarget() {
@@ -915,7 +916,7 @@ void TestCoopBossTarget() {
     }
     assert(battle.SubmitEndTurn(2).IsOk());
     const auto after = battle.GetSnapshot();
-    assert(after.players[0].hp == (actor == 1 ? 38 : 48));
+    assert(after.players[0].hp == (actor == 1 ? 37 : 47));
     assert(after.players[1].hp == (actor == 2 ? 30 : 40));
     const auto events = battle.TakeEvents();
     assert(std::count_if(events.begin(), events.end(), [](const BattleEvent& e) {
@@ -967,8 +968,8 @@ void TestDefaultCoopEncounter() {
   assert(battle.SubmitEndTurn(1).IsOk());
   assert(battle.SubmitEndTurn(2).IsOk());
   const auto second = battle.GetSnapshot();
-  // 开场 4 盾，加守夜徽章 3 盾，承受 5+4 攻击后再结算 2 点毒伤。
-  assert(second.players[0].hp == 44 && second.players[0].poison == 1);
+  // 开场 4 盾，加守夜徽章 3 盾，承受 5+4 攻击后再结算 2 点毒伤（47 - 4 = 43）。
+  assert(second.players[0].hp == 43 && second.players[0].poison == 1);
   assert(second.players[1].hp == 40);
   assert(second.enemies[0].intent.target_player_id == 2);
   assert(second.enemies[1].intent.target_player_id == 1);
@@ -1014,8 +1015,8 @@ void TestRealCoopMultiEnemyAndAoe() {
 
   snap = battle.GetSnapshot();
   assert(snap.round == 2);
-  // P1: 7 盾吃 5+4=9 伤 → 46 HP；P2: 4 盾吃 AOE 4 伤 → 40 HP
-  assert(snap.players[0].hp == 46);
+  // P1: 7 盾吃 5+4=9 伤 → 45 HP；P2: 4 盾吃 AOE 4 伤 → 40 HP
+  assert(snap.players[0].hp == 45);
   assert(snap.players[1].hp == 40);
   // 第 2 轮史莱姆切换瞄准 P2，雾港幽影切换为重击 7
   assert(snap.enemies[0].intent.target_player_id == 2);
@@ -1246,21 +1247,39 @@ void TestRandomEventsAndBattleIntegration() {
       const auto snap = battle.GetSnapshot();
       assert(!snap.enemies.empty());
       for (std::size_t i = 0; i < snap.enemies.size(); ++i) {
-        const auto base_enemy = enemy_factory::Create(first_battle.enemy_kinds[i]);
-        const int base_hp = base_enemy->MaxHp();
-        const int expected_hp = std::max(1, base_hp * 80 / 100);
+        const int kind = first_battle.enemy_kinds[i];
+        const auto base_enemy = enemy_factory::Create(kind);
+        const EnemyTier tier =
+            (kind == BossEnemy::kKind)
+                ? EnemyTier::Boss
+                : ((enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind)
+                       ? EnemyTier::Elite
+                       : EnemyTier::Mob);
+        const int expected_hp = difficulty_config::ScaleEnemyHp(
+            base_enemy->MaxHp(), tier, first_battle.difficulty,
+            first_battle.mode, 20);
         assert(snap.enemies[i].max_hp == expected_hp);
         assert(snap.enemies[i].hp == expected_hp);
       }
 
-      // 默认 penalty = 0 时仍保持 100% 原始血量
+      // 默认 penalty = 0 时恢复为该难度 100% 血量
       BattleSetup normal_setup = first_battle;
       normal_setup.enemy_hp_penalty_percent = 0;
       assert(battle.StartBattle(normal_setup).IsOk());
       const auto normal_snap = battle.GetSnapshot();
       for (std::size_t i = 0; i < normal_snap.enemies.size(); ++i) {
-        const auto base_enemy = enemy_factory::Create(normal_setup.enemy_kinds[i]);
-        assert(normal_snap.enemies[i].max_hp == base_enemy->MaxHp());
+        const int kind = normal_setup.enemy_kinds[i];
+        const auto base_enemy = enemy_factory::Create(kind);
+        const EnemyTier tier =
+            (kind == BossEnemy::kKind)
+                ? EnemyTier::Boss
+                : ((enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind)
+                       ? EnemyTier::Elite
+                       : EnemyTier::Mob);
+        assert(normal_snap.enemies[i].max_hp ==
+               difficulty_config::ScaleEnemyHp(base_enemy->MaxHp(), tier,
+                                               normal_setup.difficulty,
+                                               normal_setup.mode, 0));
       }
 
       tested_lighthouse_flow = true;
@@ -1270,20 +1289,24 @@ void TestRandomEventsAndBattleIntegration() {
   assert(tested_lighthouse_flow);
 }
 
-// 难度分级（试玩 / 普通 / 困难）与联机纯血量缩放验证
+// 难度分级（试玩 / 普通 / 困难）、层级梯度（首领 > 精英 > 小怪）与联机纯血量缩放验证
 void TestDifficultyProfilesAndCoopHpScaling() {
-  // 1. 试玩难度与原版数值完全一致，普通/困难严格递增
+  // 1. 难度梯度严格递增，且同难度内严格满足 首领 > 精英 > 小怪
   const auto& p_trial = difficulty_config::GetProfile(Difficulty::Trial);
   const auto& p_normal = difficulty_config::GetProfile(Difficulty::Normal);
   const auto& p_hard = difficulty_config::GetProfile(Difficulty::Hard);
   assert(std::string(p_trial.name) == "试玩");
   assert(std::string(p_normal.name) == "普通");
   assert(std::string(p_hard.name) == "困难");
-  assert(p_trial.enemy_hp_percent == 100 && p_trial.enemy_damage_percent == 100);
-  assert(p_normal.enemy_hp_percent > p_trial.enemy_hp_percent);
-  assert(p_hard.enemy_hp_percent > p_normal.enemy_hp_percent);
-  assert(p_normal.coop_enemy_hp_percent > 100 &&
-         p_hard.coop_enemy_hp_percent >= p_normal.coop_enemy_hp_percent);
+  for (const auto& prof : difficulty_config::kProfiles) {
+    assert(prof.boss.hp_percent > prof.elite.hp_percent &&
+           prof.elite.hp_percent > prof.mob.hp_percent);
+    assert(prof.boss.damage_percent > prof.elite.damage_percent &&
+           prof.elite.damage_percent > prof.mob.damage_percent);
+    assert(prof.coop_enemy_hp_percent > 100);
+  }
+  assert(p_normal.boss.hp_percent > p_trial.boss.hp_percent);
+  assert(p_hard.boss.hp_percent > p_normal.boss.hp_percent);
 
   // 2. 战斗内单机缩放：Boss HP、攻击意图、蓄力打断阈值与变招不重复缩放
   BattleManager battle;
@@ -1291,23 +1314,27 @@ void TestDifficultyProfilesAndCoopHpScaling() {
     BattleSetup s;
     s.mode = GameMode::SinglePlayer;
     s.difficulty = d;
-    s.players = {{1, 48, {2, 2, 2, 2, 2}, {1, 2}}};
+    s.players = {{1, 47, {2, 2, 2, 2, 2}, {1, 2}}};
     s.enemy_kinds = {BossEnemy::kKind};
     s.seed = 42;
     return s;
   };
   assert(battle.StartBattle(make_solo_boss(Difficulty::Trial)).IsOk());
   const auto boss_trial = battle.GetSnapshot().enemies[0];
-  assert(boss_trial.max_hp == 44 && boss_trial.intent.value == 6);
+  assert(boss_trial.max_hp ==
+         difficulty_config::ScaleEnemyHp(44, EnemyTier::Boss, Difficulty::Trial,
+                                         GameMode::SinglePlayer));
+  assert(boss_trial.intent.value ==
+         difficulty_config::ScalePercent(6, p_trial.boss.damage_percent));
 
   assert(battle.StartBattle(make_solo_boss(Difficulty::Normal)).IsOk());
   const auto boss_normal = battle.GetSnapshot().enemies[0];
   assert(boss_normal.max_hp ==
-         difficulty_config::ScaleEnemyHp(44, true, Difficulty::Normal,
+         difficulty_config::ScaleEnemyHp(44, EnemyTier::Boss, Difficulty::Normal,
                                          GameMode::SinglePlayer));
   assert(boss_normal.max_hp > boss_trial.max_hp);
   assert(boss_normal.intent.value ==
-         difficulty_config::ScalePercent(6, p_normal.enemy_damage_percent));
+         difficulty_config::ScalePercent(6, p_normal.boss.damage_percent));
 
   assert(battle.StartBattle(make_solo_boss(Difficulty::Hard)).IsOk());
   const auto boss_hard = battle.GetSnapshot().enemies[0];
@@ -1319,24 +1346,24 @@ void TestDifficultyProfilesAndCoopHpScaling() {
     BattleSetup s;
     s.mode = GameMode::SinglePlayer;
     s.difficulty = Difficulty::Hard;
-    s.players = {{1, 48, {3, 3, 3, 3, 3}, {1, 2}}};
+    s.players = {{1, 47, {3, 3, 3, 3, 3}, {1, 2}}};
     s.enemy_kinds = {TidePriestEnemy::kKind, TideSpawnEnemy::kKind,
                      TideSpawnEnemy::kKind};
     assert(battle.StartBattle(s).IsOk());
     assert(battle.SubmitEndTurn(1).IsOk());  // 进入第 2 轮预警轮
     const auto priest = battle.GetSnapshot().enemies[0];
     const int expected_atk =
-        difficulty_config::ScalePercent(4, p_hard.enemy_damage_percent);
+        difficulty_config::ScalePercent(4, p_hard.elite.damage_percent);
     assert(priest.intent.warning == "下轮献祭");
     assert(priest.intent.value == expected_atk);
   }
 
   // 4. 联机模式仅为对应单机难度的敌人血量缩放，敌人意图伤害与单机保持一致
-  for (Difficulty d : {Difficulty::Normal, Difficulty::Hard}) {
+  for (Difficulty d : {Difficulty::Trial, Difficulty::Normal, Difficulty::Hard}) {
     BattleSetup solo;
     solo.mode = GameMode::SinglePlayer;
     solo.difficulty = d;
-    solo.players = {{1, 48, {}, {1, 2}}};
+    solo.players = {{1, 47, {}, {1, 2}}};
     solo.enemy_kinds = {SlimeEnemy::kKind, CultistEnemy::kKind};
     solo.seed = 99;
     assert(battle.StartBattle(solo).IsOk());
@@ -1344,7 +1371,7 @@ void TestDifficultyProfilesAndCoopHpScaling() {
 
     BattleSetup coop = solo;
     coop.mode = GameMode::Cooperative;
-    coop.players.push_back({2, 40, {}, {1, 2}});
+    coop.players.push_back({2, 45, {}, {1, 2}});
     assert(battle.StartBattle(coop).IsOk());
     const auto coop_snap = battle.GetSnapshot();
 
@@ -1361,7 +1388,7 @@ void TestDifficultyProfilesAndCoopHpScaling() {
   // 5. AdventureManager 透传难度至 BattleSetup 且营地回血按难度生效
   {
     PlayerSetup hurt{1, 30, {1, 3, 3, 2, 2}, {1, 2}};
-    AdventureManager run(hurt, 48, 12345, MapMode::Classic, Difficulty::Hard);
+    AdventureManager run(hurt, 47, 12345, MapMode::Classic, Difficulty::Hard);
     assert(run.DifficultyLevel() == Difficulty::Hard);
     assert(run.CampHealAmount() == p_hard.camp_heal_amount);
     BattleSetup s;
@@ -1369,7 +1396,7 @@ void TestDifficultyProfilesAndCoopHpScaling() {
     assert(s.difficulty == Difficulty::Hard);
     BattleSnapshot win;
     win.phase = BattlePhase::Victory;
-    win.players.push_back(MakePlayer(1, 30, 48));
+    win.players.push_back(MakePlayer(1, 30, 47));
     run.FinishBattle(win);
     assert(run.SkipReward());
     assert(run.EnterNode(3, s));

@@ -11,6 +11,20 @@
 
 using std::to_string;
 
+namespace {
+
+EnemyTier ClassifyEnemyTier(int kind) {
+    if (kind == BossEnemy::kKind) {
+        return EnemyTier::Boss;
+    }
+    if (enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind) {
+        return EnemyTier::Elite;
+    }
+    return EnemyTier::Mob;
+}
+
+}  // namespace
+
 bool BattleSnapshot::IsFinished() const {
     return phase == BattlePhase::Victory || phase == BattlePhase::Defeat;
 }
@@ -71,7 +85,7 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
         snapshot.id = 101 + static_cast<int>(next.strategies_.size());
         snapshot.kind = kind;
         const int scaled_hp = difficulty_config::ScaleEnemyHp(
-            enemy->MaxHp(), kind == BossEnemy::kKind, setup.difficulty,
+            enemy->MaxHp(), ClassifyEnemyTier(kind), setup.difficulty,
             setup.mode, setup.enemy_hp_penalty_percent);
         snapshot.hp = snapshot.max_hp = scaled_hp;
         next.strategies_.push_back(std::move(enemy));
@@ -87,38 +101,41 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
     return {};
 }
 
-void BattleManager::ApplyDifficultyToIntent(IntentSnapshot& intent) const {
-    if (difficulty_ == Difficulty::Trial || intent.skip_action) {
+void BattleManager::ApplyDifficultyToIntent(int enemy_kind,
+                                            IntentSnapshot& intent) const {
+    if (intent.skip_action) {
         return;
     }
     const auto& profile = difficulty_config::GetProfile(difficulty_);
+    const EnemyTier tier = ClassifyEnemyTier(enemy_kind);
+    const auto& scale = profile.ScaleFor(tier);
     if (intent.type == IntentType::Defend) {
         if (intent.value > 0) {
             intent.value =
-                difficulty_config::ScalePercent(intent.value, profile.enemy_block_percent);
+                difficulty_config::ScalePercent(intent.value, scale.block_percent);
         }
         return;
     }
     if (intent.value > 0) {
         intent.value =
-            difficulty_config::ScalePercent(intent.value, profile.enemy_damage_percent);
+            difficulty_config::ScalePercent(intent.value, scale.damage_percent);
     }
     if (intent.type == IntentType::AoeAttack && intent.secondary_value > 0) {
         intent.secondary_value = difficulty_config::ScalePercent(
-            intent.secondary_value, profile.enemy_block_percent);
+            intent.secondary_value, scale.block_percent);
     }
     if (intent.opening_block > 0) {
         intent.opening_block = difficulty_config::ScalePercent(
-            intent.opening_block, profile.enemy_block_percent);
+            intent.opening_block, scale.block_percent);
     }
     if (intent.reflect_damage > 0) {
         intent.reflect_damage = difficulty_config::ScalePercent(
-            intent.reflect_damage, profile.enemy_damage_percent);
+            intent.reflect_damage, scale.damage_percent);
     }
     if (intent.value > 0 && intent.interrupt.threshold > 0 &&
         intent.interrupt.progress == 0) {
         intent.interrupt.threshold = difficulty_config::ScalePercent(
-            intent.interrupt.threshold, profile.enemy_interrupt_percent);
+            intent.interrupt.threshold, profile.elite_interrupt_percent);
     }
 }
 
@@ -131,7 +148,7 @@ void BattleManager::BeginRound() {
         if (enemy.hp > 0) {
             enemy.intent = strategies_[i]->ChooseIntent(
                 enemy, state_.round, state_.players);
-            ApplyDifficultyToIntent(enemy.intent);
+            ApplyDifficultyToIntent(enemy.kind, enemy.intent);
             GainBlock(enemy.id, enemy.intent.opening_block);
         }
     }
@@ -299,7 +316,7 @@ void BattleManager::RefreshIntent(
         enemy.intent = *intent;
         if (!same_action)
         {
-            ApplyDifficultyToIntent(enemy.intent);
+            ApplyDifficultyToIntent(enemy.kind, enemy.intent);
         }
     }
 

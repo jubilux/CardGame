@@ -106,7 +106,7 @@ private:
     BattleLog log_;
 
     void BeginRound();
-    void ApplyDifficultyToIntent(IntentSnapshot& intent) const;
+    void ApplyDifficultyToIntent(int enemy_kind, IntentSnapshot& intent) const;
     void Advance(PlayerId after);
     void EnemyTurn();
     void RefreshIntent(std::size_t index);

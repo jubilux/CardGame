@@ -171,17 +171,17 @@ void TestIgnite() {
 void TestCharacters() {
     auto warrior = Character::Create(1);
     auto alchemist = Character::Create(2);
-    CHECK(warrior->Id() == 1 && warrior->MaxHp() == 48 && warrior->MaxRetainedBlock() == 5);
-    CHECK(alchemist->Id() == 2 && alchemist->MaxHp() == 40 && alchemist->MaxRetainedBlock() == 0);
-    CHECK(warrior->StarterDeck() == std::vector<CardId>({1, 1, 1, 2, 3, 3, 3, 4, 9, 8}));
-    CHECK(alchemist->StarterDeck() == std::vector<CardId>({1, 1, 3, 3, 5, 5, 5, 6, 7, 8}));
+    CHECK(warrior->Id() == 1 && warrior->MaxHp() == 47 && warrior->MaxRetainedBlock() == 2);
+    CHECK(alchemist->Id() == 2 && alchemist->MaxHp() == 45 && alchemist->MaxRetainedBlock() == 0);
+    CHECK(warrior->StarterDeck() == std::vector<CardId>({1, 1, 1, 1, 2, 3, 4, 9, 7, 8}));
+    CHECK(alchemist->StarterDeck() == std::vector<CardId>({1, 3, 3, 9, 5, 5, 5, 6, 6, 8}));
     CheckInvalid([] { Character::Create(0); });
 
     MockBattleEffects fx;
     auto link = card_factory::Create(9);
     link->Resolve(fx, 1, 2);
     warrior->OnCardPlayed(fx, 1, *link, 2);
-    CHECK(fx.GetBlock(2) == 6 && fx.GetBlock(1) == 2);
+    CHECK(fx.GetBlock(2) == 6 && fx.GetBlock(1) == 1);
     auto needle = card_factory::Create(5);
     needle->Resolve(fx, 2, 102);
     alchemist->OnCardPlayed(fx, 2, *needle, 102);

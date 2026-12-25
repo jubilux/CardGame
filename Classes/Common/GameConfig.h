@@ -14,35 +14,71 @@ namespace config
 	constexpr unsigned short kUdpDiscoveryPort = 27941;
 }
 
+// 敌人层级：用于按「小怪 < 精英 < 首领」梯度配置难度倍率，避免改动单个敌人策略类。
+enum class EnemyTier
+{
+	Mob,
+	Elite,
+	Boss,
+};
+
+struct TierScale
+{
+	int hp_percent = 100;
+	int damage_percent = 100;
+	int block_percent = 100;
+};
+
 // 数据驱动的难度参数表（单一事实来源，避免在敌人或界面中散布硬编码数值）。
 // 联机模式不改变敌人行为与伤害曲线，仅在对应单机难度血量上施加等比血量缩放。
 struct DifficultyProfile
 {
 	Difficulty level = Difficulty::Trial;
 	const char* name = "试玩";
-	const char* summary = "原版演示数值，适合快速体验完整流程";
-	int enemy_hp_percent = 100;
-	int boss_extra_hp_percent = 0;
-	int enemy_damage_percent = 100;
-	int enemy_block_percent = 100;
-	int enemy_interrupt_percent = 100;
+	const char* summary = "轻松体验完整冒险，适合新手与演示";
+	TierScale mob{100, 100, 100};
+	TierScale elite{100, 100, 100};
+	TierScale boss{100, 100, 100};
+	int elite_interrupt_percent = 100;
 	int coop_enemy_hp_percent = 100;
 	int camp_heal_amount = 12;
+
+	constexpr const TierScale& ScaleFor(EnemyTier tier) const
+	{
+		switch (tier)
+		{
+			case EnemyTier::Boss:
+				return boss;
+			case EnemyTier::Elite:
+				return elite;
+			case EnemyTier::Mob:
+			default:
+				return mob;
+		}
+	}
 };
 
 namespace difficulty_config
 {
 	constexpr std::array<DifficultyProfile, 3> kProfiles = {{
-		{Difficulty::Trial, "试玩", "原版演示数值，适合轻松体验与展示",
-		 100, 0, 100, 100, 100, 100, 12},
-		{Difficulty::Normal, "普通", "标准尖塔难度，精英与首领更具压迫感",
-		 125, 35, 125, 120, 115, 170, 10},
+		// 试玩：新手约 85%、战术近 100%，保持「首领 > 精英 > 小怪」的层次感
+		{Difficulty::Trial, "试玩", "轻松体验完整冒险，适合新手与演示",
+		 {95, 95, 100}, {120, 120, 115}, {185, 180, 150}, 115, 145, 12},
+		// 普通：标准尖塔体验，新手约 50%、战术约 75%
+		{Difficulty::Normal, "普通", "标准尖塔难度，精英与首领极具压迫感",
+		 {115, 115, 115}, {140, 135, 125}, {210, 195, 165}, 125, 165, 10},
+		// 困难：硬核构筑与精准拆招，新手约 15%、战术约 55%
 		{Difficulty::Hard, "困难", "高强度挑战，需严密构筑与精准拆招",
-		 145, 55, 145, 140, 125, 185, 8},
+		 {130, 130, 130}, {155, 145, 140}, {230, 210, 180}, 130, 180, 8},
 	}};
+
+	constexpr DifficultyProfile kUnscaledProfile{
+		Difficulty::Unscaled, "原始基线", "未缩放的基础规则数值（用于规则单测）",
+		{100, 100, 100}, {100, 100, 100}, {100, 100, 100}, 100, 100, 12};
 
 	constexpr const DifficultyProfile& GetProfile(Difficulty level)
 	{
+		if (level == Difficulty::Unscaled) return kUnscaledProfile;
 		const auto idx = static_cast<std::size_t>(level);
 		return idx < kProfiles.size() ? kProfiles[idx] : kProfiles[0];
 	}
@@ -54,13 +90,11 @@ namespace difficulty_config
 		return scaled < 1 ? 1 : scaled;
 	}
 
-	inline int ScaleEnemyHp(int base_hp, bool is_boss, Difficulty difficulty,
+	inline int ScaleEnemyHp(int base_hp, EnemyTier tier, Difficulty difficulty,
 	                        GameMode mode, int penalty_percent = 0)
 	{
 		const auto& profile = GetProfile(difficulty);
-		const int solo_pct =
-			profile.enemy_hp_percent + (is_boss ? profile.boss_extra_hp_percent : 0);
-		int hp = ScalePercent(base_hp, solo_pct);
+		int hp = ScalePercent(base_hp, profile.ScaleFor(tier).hp_percent);
 		if (mode == GameMode::Cooperative)
 		{
 			hp = ScalePercent(hp, profile.coop_enemy_hp_percent);
@@ -85,7 +119,7 @@ struct PlayerSetup
 struct BattleSetup
 {
 	GameMode mode = GameMode::SinglePlayer;
-	Difficulty difficulty = Difficulty::Trial;
+	Difficulty difficulty = Difficulty::Unscaled;
 	std::vector<PlayerSetup> players;
 	std::vector<int> enemy_kinds;
 	unsigned seed = 1;
