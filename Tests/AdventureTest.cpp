@@ -9,6 +9,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "Adventure/AdventureEvent.h"
 #include "Adventure/AdventureManager.h"
 #include "Adventure/Enemy.h"
 #include "Adventure/EnemyFactory.h"
@@ -94,7 +95,6 @@ void TestEnemyFactoryAndIntents() {
     assert(enemy->Kind() == k);
     assert(enemy->MaxHp() > 0);
     assert(!enemy->Name().empty());
-    assert(enemy->Kind() == k);
     assert(std::string(enemy_factory::DisplayName(k)) != "未知敌人");
     assert(enemy_factory::IsElite(k) == (k == 5 || k == 6 || k == 7));
   }
@@ -319,7 +319,7 @@ void TestEliteBattle() {
   assert(std::none_of(events.begin(), events.end(), [](const BattleEvent& event) {
     return event.type == BattleEventType::EnemyAction && event.source_id == 101;
   }));
-  assert(s.players[0].hp == 12);  // 两次普通攻击，仅一只成功重击。
+  assert(s.players[0].hp == 11);  // 47 - 36（两次普通攻击，仅一只成功重击）。
   assert(s.enemies[0].intent.value == 6 && s.enemies[0].intent.interrupt.threshold == 0);
 
   // 击杀优先。首轮 24 点直伤后，次轮直接击杀不会再产生打断日志。
@@ -381,21 +381,21 @@ void TestMirrorKnight() {
   start();
   PlayAt(battle, 1, 101);
   auto s = battle.GetSnapshot();
-  assert(s.enemies[0].block == 2 && s.players[0].hp == 37);
+  assert(s.enemies[0].block == 2 && s.players[0].hp == 36);
   PlayAt(battle, 1, 101);
   s = battle.GetSnapshot();
   assert(s.enemies[0].intent.skip_action && s.enemies[0].block == 0);
-  assert(s.enemies[0].hp == 42 && s.players[0].hp == 34);
+  assert(s.enemies[0].hp == 42 && s.players[0].hp == 33);
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 34);
+  assert(battle.GetSnapshot().players[0].hp == 33);
   assert(battle.GetSnapshot().enemies[0].intent.value == 8);
 
-  // 先格挡再重击，只触发一次反伤，护盾吸收后剩 4。
+  // 先格挡再重击，只触发一次反伤，护盾吸收后剩 3（战士防御被动 +1 → 6 盾 - 3 反伤 = 3）。
   start();
   PlayAt(battle, 3, 1);
   PlayAt(battle, 2, 101);
   s = battle.GetSnapshot();
-  assert(s.players[0].hp == 40 && s.players[0].block == 4);
+  assert(s.players[0].hp == 39 && s.players[0].block == 3);
   assert(s.enemies[0].intent.skip_action);
 
   // 毒伤既不反弹也不能破盾，清盾步骤不能被误判为主动破盾。
@@ -403,7 +403,7 @@ void TestMirrorKnight() {
   PlayAt(battle, 5, 101);
   assert(battle.SubmitEndTurn(1).IsOk());
   s = battle.GetSnapshot();
-  assert(s.players[0].hp == 26 && s.enemies[0].hp == 43);
+  assert(s.players[0].hp == 25 && s.enemies[0].hp == 43);
 
   setup.players[0].hp = 11;
   start();
@@ -449,7 +449,7 @@ void TestRitualAndSpawn() {
     assert(battle.SubmitEndTurn(1).IsOk());
     assert(battle.SubmitEndTurn(1).IsOk());
     const auto s = battle.GetSnapshot();
-    assert(s.round == 3 && s.players[0].hp == 28);
+    assert(s.round == 3 && s.players[0].hp == 27);
     assert(s.enemies[0].intent.value == 18 && s.enemies[0].intent.sacrifices.size() == 2);
     assert(s.enemies[1].intent.skip_action && s.enemies[2].intent.skip_action);
   };
@@ -463,7 +463,7 @@ void TestRitualAndSpawn() {
     assert(preview.value == damage && preview.skip_action == (kills == 2));
     assert(battle.SubmitEndTurn(1).IsOk());
     const auto s = battle.GetSnapshot();
-    assert(s.players[0].hp == 28 - damage);
+    assert(s.players[0].hp == 27 - damage);
     assert(s.enemies[1].hp == 0 && s.enemies[2].hp == 0);
     assert(s.round == 4 && s.enemies[0].intent.value == 4);
     const auto events = battle.TakeEvents();
@@ -482,18 +482,19 @@ void TestRitualAndSpawn() {
   auto s = battle.GetSnapshot();
   assert(s.enemies[0].hp == 0 && !s.enemies[1].intent.skip_action);
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 22);
+  assert(battle.GetSnapshot().players[0].hp == 21);
 
   // 祭司排在幼体之前，对比献祭轮 9 层毒未致死和 12 层毒致死。
-  setup.players = {{1, 48, {5, 5, 5, 5, 5}, {}}};
+  setup.players = {{1, 47, {5, 5, 5, 5, 5}, {}}};
   start();
   for (int i = 0; i < 3; ++i) {
     PlayAt(battle, 5, 102);
   }
   // 9 层毒后还剩 1 HP，仍可献祭。
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 10);
+  assert(battle.GetSnapshot().players[0].hp == 9);
   setup.players[0].character_id = 2;
+  setup.players[0].hp = 46;
   assert(battle.StartBattle(setup).IsOk());
   assert(battle.SubmitEndTurn(1).IsOk());
   assert(battle.SubmitEndTurn(1).IsOk());
@@ -501,7 +502,7 @@ void TestRitualAndSpawn() {
     PlayAt(battle, 5, 102);
   }
   assert(battle.SubmitEndTurn(1).IsOk());
-  assert(battle.GetSnapshot().players[0].hp == 9);  // 40 - 20 - 11
+  assert(battle.GetSnapshot().players[0].hp == 15);  // 46 - 20 - 11
 }
 
 void TestRitualWarning() {
@@ -650,7 +651,7 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       assert(run.Seed() == seed);
       assert(run.Hero().deck.size() == 10);
       assert(run.Hero().relics == (std::vector<RelicId>{1, 2}));
-      assert(run.MaxHp() == (role_id == 1 ? 48 : 40));
+      assert(run.MaxHp() == (role_id == 1 ? 47 : 46));
 
       BattleSetup setup;
       // 拒绝跳关与非法营地/奖励调用
@@ -744,6 +745,17 @@ void TestAdventureAllFourRoutesAndEdgeCases() {
       }
       assert(run.CurrentRewardOffers().empty() && !run.SkipReward());
       if (branch2 == 6) {
+        assert(run.Step() == AdventureStep::PotionReward &&
+               run.CurrentPotionOffer() >= 1 && run.CurrentPotionOffer() <= 3);
+        assert(!run.EnterNode(7, setup) && !run.ChooseCampHeal());
+        if (branch1 == 1) {
+          assert(run.TakePotion(0));
+          assert(run.Hero().potions[0] >= 1 && run.Hero().potions[1] == 0);
+        } else {
+          assert(run.SkipPotion());
+          assert(run.Hero().potions == (PotionSlots{0, 0, 0}));
+        }
+        assert(!run.SkipPotion() && run.CurrentPotionOffer() == 0);
         assert(run.Step() == AdventureStep::Camp && !run.EnterNode(7, setup));
         assert(!run.ChooseCampHeal(99) && !run.ChooseCampRelic(3));
         if (branch1 == 1) {
@@ -883,11 +895,11 @@ void TestRealBattleBossMidTurnEnrage() {
   assert(snap.enemies[0].intent.type == IntentType::BuffAttack &&
          snap.enemies[0].intent.value == 10);
 
-  // 结束回合：Boss 实际打出刷新后的 10 点伤害（开场 4 盾抵扣后扣 6 HP → 42/48）
+  // 结束回合：Boss 实际打出刷新后的 10 点伤害（开场 4 盾抵扣后扣 6 HP → 41/47）
   assert(battle.SubmitEndTurn(1).IsOk());
   snap = battle.GetSnapshot();
   assert(snap.round == 2);
-  assert(snap.players[0].hp == 42);
+  assert(snap.players[0].hp == 41);
 }
 
 void TestCoopBossTarget() {
@@ -915,7 +927,7 @@ void TestCoopBossTarget() {
     }
     assert(battle.SubmitEndTurn(2).IsOk());
     const auto after = battle.GetSnapshot();
-    assert(after.players[0].hp == (actor == 1 ? 38 : 48));
+    assert(after.players[0].hp == (actor == 1 ? 37 : 47));
     assert(after.players[1].hp == (actor == 2 ? 30 : 40));
     const auto events = battle.TakeEvents();
     assert(std::count_if(events.begin(), events.end(), [](const BattleEvent& e) {
@@ -938,6 +950,10 @@ void TestFullHealthRest() {
       if (node != 4) {
         run.FinishBattle(win);
         assert(run.SkipReward());
+      }
+      if (node == 6) {
+        assert(run.Step() == AdventureStep::PotionReward);
+        assert(run.SkipPotion());
       }
       if (node == 4 || node == 6) {
         assert(run.ChooseCampHeal() == exhausted);
@@ -967,8 +983,8 @@ void TestDefaultCoopEncounter() {
   assert(battle.SubmitEndTurn(1).IsOk());
   assert(battle.SubmitEndTurn(2).IsOk());
   const auto second = battle.GetSnapshot();
-  // 开场 4 盾，加守夜徽章 3 盾，承受 5+4 攻击后再结算 2 点毒伤。
-  assert(second.players[0].hp == 44 && second.players[0].poison == 1);
+  // 开场 4 盾，加守夜徽章 3 盾，承受 5+4 攻击后再结算 2 点毒伤（47 - 4 = 43）。
+  assert(second.players[0].hp == 43 && second.players[0].poison == 1);
   assert(second.players[1].hp == 40);
   assert(second.enemies[0].intent.target_player_id == 2);
   assert(second.enemies[1].intent.target_player_id == 1);
@@ -1014,13 +1030,472 @@ void TestRealCoopMultiEnemyAndAoe() {
 
   snap = battle.GetSnapshot();
   assert(snap.round == 2);
-  // P1: 7 盾吃 5+4=9 伤 → 46 HP；P2: 4 盾吃 AOE 4 伤 → 40 HP
-  assert(snap.players[0].hp == 46);
+  // P1: 7 盾吃 5+4=9 伤 → 45 HP；P2: 4 盾吃 AOE 4 伤 → 40 HP
+  assert(snap.players[0].hp == 45);
   assert(snap.players[1].hp == 40);
   // 第 2 轮史莱姆切换瞄准 P2，雾港幽影切换为重击 7
   assert(snap.enemies[0].intent.target_player_id == 2);
   assert(snap.enemies[1].intent.type == IntentType::Attack &&
          snap.enemies[1].intent.value == 7);
+}
+
+// 随机地图：10000 组种子不变量压测、确定性、拓扑多样性与校验器负例验证
+void TestProceduralMap10000SeedsAndDeterminism() {
+  // 1. 经典 8 节点图也应通过全部校验不变量
+  const auto classic_report =
+      map_validator::Validate(map_generator::BuildClassicChapter1(12345));
+  assert(classic_report.ok);
+
+  // 2. 负例校验：交叉边、漏营地、死路与连续精英必须被拦截
+  {
+    auto bad_cross = map_generator::BuildClassicChapter1(1);
+    bad_cross[1].next_nodes = {5};  // 制造层间/跨轨异常
+    bad_cross[2].next_nodes = {4};
+    auto r = map_validator::Validate(bad_cross);
+    assert(!r.ok);
+
+    std::vector<MapNode> crossing_map = {
+        {0, "S", NodeType::Start, {}, {1, 2}, false, 0, 0},
+        {1, "A", NodeType::Battle, {1}, {4}, false, 1, 0},
+        {2, "B", NodeType::Battle, {1}, {3}, false, 1, 1},
+        {3, "C", NodeType::Camp, {}, {5}, false, 2, 0},
+        {4, "D", NodeType::Camp, {}, {5}, false, 2, 1},
+        {5, "E", NodeType::Boss, {4}, {}, false, 3, 0},
+    };
+    assert(!map_validator::Validate(crossing_map).ok);
+
+    std::vector<MapNode> no_camp_bypass = {
+        {0, "S", NodeType::Start, {}, {1, 2}, false, 0, 0},
+        {1, "Camp", NodeType::Camp, {}, {3}, false, 1, 0},
+        {2, "Skip", NodeType::Battle, {1}, {3}, false, 1, 1},
+        {3, "Boss", NodeType::Boss, {4}, {}, false, 2, 0},
+    };
+    const auto r_camp = map_validator::Validate(no_camp_bypass);
+    assert(!r_camp.ok && r_camp.missing_camp_path_count > 0);
+
+    std::vector<MapNode> consecutive_elite = {
+        {0, "S", NodeType::Start, {}, {1, 2}, false, 0, 0},
+        {1, "Camp", NodeType::Camp, {}, {3}, false, 1, 0},
+        {2, "Camp2", NodeType::Camp, {}, {3}, false, 1, 1},
+        {3, "E1", NodeType::Battle, {5}, {4}, true, 2, 0},
+        {4, "E2", NodeType::Battle, {6}, {5}, true, 3, 0},
+        {5, "Boss", NodeType::Boss, {4}, {}, false, 4, 0},
+    };
+    const auto r_elite = map_validator::Validate(consecutive_elite);
+    assert(!r_elite.ok && r_elite.consecutive_elite_edges > 0);
+  }
+
+  // 3. 10000 组随机种子全通过不变量 + 含奇遇/营地/精英/首领 + 拓扑多样性
+  std::unordered_set<std::string> signatures;
+  for (unsigned seed = 0; seed < 10000; ++seed) {
+    const auto nodes = map_generator::GenerateChapter1(seed);
+    const auto report = map_validator::Validate(nodes);
+    assert(report.ok);
+
+    bool has_event = false;
+    bool has_camp = false;
+    bool has_elite = false;
+    for (const auto& node : nodes) {
+      if (node.type == NodeType::Event) has_event = true;
+      if (node.type == NodeType::Camp) has_camp = true;
+      if (node.elite) has_elite = true;
+    }
+    assert(has_event && has_camp && has_elite);
+    assert(nodes.front().type == NodeType::Start);
+    assert(nodes.back().type == NodeType::Boss);
+
+    if (seed < 200) {
+      std::string sig = std::to_string(nodes.size()) + ":";
+      for (const auto& node : nodes) {
+        sig += std::to_string(static_cast<int>(node.type)) + "(" +
+               std::to_string(node.next_nodes.size()) + ")";
+      }
+      signatures.insert(sig);
+    }
+  }
+  assert(signatures.size() >= 10);
+
+  // 4. 同一种子两次构造完全确定一致
+  MapManager map_a(202605, MapMode::Procedural);
+  MapManager map_b(202605, MapMode::Procedural);
+  assert(map_a.Mode() == MapMode::Procedural);
+  assert(map_a.AllNodes().size() == map_b.AllNodes().size());
+  for (std::size_t i = 0; i < map_a.AllNodes().size(); ++i) {
+    assert(map_a.AllNodes()[i].type == map_b.AllNodes()[i].type);
+    assert(map_a.AllNodes()[i].next_nodes == map_b.AllNodes()[i].next_nodes);
+    assert(map_a.AllNodes()[i].enemy_kinds == map_b.AllNodes()[i].enemy_kinds);
+    assert(map_a.AllNodes()[i].layer == map_b.AllNodes()[i].layer);
+    assert(map_a.AllNodes()[i].lane == map_b.AllNodes()[i].lane);
+  }
+}
+
+// 原创随机事件策略边界、单份移除、状态机幂等性与真战 -20% 敌血联动验证
+void TestRandomEventsAndBattleIntegration() {
+  // 1. 沉船遗宝：血量 <= 6 拒绝且无副作用；血量 7 成功扣血获遗物；全遗物禁用；回血上限截断
+  {
+    auto ev = event_factory::Create(ShipwreckEvent::kId);
+    assert(ev != nullptr);
+
+    PlayerSetup low_hp{1, 6, {1, 1, 3, 3, 2}, {1, 2}};
+    const auto snap_low = ev->BuildSnapshot(11, low_hp, 48);
+    assert(!snap_low.options[0].enabled);
+    const auto res_reject = ev->ResolveOption(0, snap_low, low_hp, 48);
+    assert(!res_reject.applied && low_hp.hp == 6 && low_hp.relics.size() == 2);
+
+    PlayerSetup ok_hp{1, 7, {1, 1, 3, 3, 2}, {1, 2}};
+    const auto snap_ok = ev->BuildSnapshot(11, ok_hp, 48);
+    assert(snap_ok.options[0].enabled && snap_ok.offered_relic_id != 0);
+    const auto res_ok = ev->ResolveOption(0, snap_ok, ok_hp, 48);
+    assert(res_ok.applied && ok_hp.hp == 1 && ok_hp.relics.size() == 3 &&
+           ok_hp.relics.back() == snap_ok.offered_relic_id);
+
+    PlayerSetup all_relics{1, 45, {1, 1, 3, 3, 2}, {1, 2, 3, 4}};
+    const auto snap_full = ev->BuildSnapshot(11, all_relics, 48);
+    assert(!snap_full.options[0].enabled);
+    const auto res_heal = ev->ResolveOption(1, snap_full, all_relics, 48);
+    assert(res_heal.applied && all_relics.hp == 48);
+  }
+
+  // 2. 迷雾商人：以旧换新仅换 1 张基础牌；精简仅删 1 张；5 张下限拒绝且无副作用
+  {
+    auto ev = event_factory::Create(MistMerchantEvent::kId);
+    assert(ev != nullptr);
+
+    PlayerSetup hero{1, 40, {1, 1, 1, 3, 3, 2}, {1, 2}};
+    const auto snap = ev->BuildSnapshot(77, hero, 48);
+    assert(snap.options[0].enabled && snap.options[1].enabled);
+    const auto res_trade = ev->ResolveOption(0, snap, hero, 48);
+    assert(res_trade.applied && hero.deck.size() == 6);
+    assert(std::count(hero.deck.begin(), hero.deck.end(), 1) == 2);
+    assert(hero.deck.back() == snap.offered_card_id);
+
+    const auto snap_purge = ev->BuildSnapshot(77, hero, 48);
+    assert(snap_purge.options[1].enabled);
+    const auto res_purge = ev->ResolveOption(1, snap_purge, hero, 48);
+    assert(res_purge.applied && hero.deck.size() == 5);
+    assert(std::count(hero.deck.begin(), hero.deck.end(), 1) == 1);
+
+    // 刚好 5 张牌时，精简选项禁用并拒绝，牌组不受污染
+    const auto snap_min = ev->BuildSnapshot(77, hero, 48);
+    assert(!snap_min.options[1].enabled);
+    const auto res_min = ev->ResolveOption(1, snap_min, hero, 48);
+    assert(!res_min.applied && hero.deck.size() == 5);
+  }
+
+  // 3. 被诅咒的灯塔：满血拒绝饮水；受伤饮水回血截断 + 混入 1 张打击；敲钟返回 20% 削弱
+  {
+    auto ev = event_factory::Create(CursedLighthouseEvent::kId);
+    assert(ev != nullptr);
+
+    PlayerSetup full_hero{1, 48, {1, 3, 3, 2, 2}, {1, 2}};
+    const auto snap_full = ev->BuildSnapshot(5, full_hero, 48);
+    assert(!snap_full.options[0].enabled);
+    assert(!ev->ResolveOption(0, snap_full, full_hero, 48).applied);
+
+    PlayerSetup hurt_hero{1, 40, {1, 3, 3, 2, 2}, {1, 2}};
+    const auto snap_hurt = ev->BuildSnapshot(5, hurt_hero, 48);
+    assert(snap_hurt.options[0].enabled);
+    const auto res_well = ev->ResolveOption(0, snap_hurt, hurt_hero, 48);
+    assert(res_well.applied && hurt_hero.hp == 48 &&
+           hurt_hero.deck.size() == 6 && hurt_hero.deck.back() == 1);
+
+    const auto res_bell = ev->ResolveOption(1, snap_hurt, hurt_hero, 48);
+    assert(res_bell.applied && res_bell.next_battle_enemy_hp_penalty == 20);
+  }
+
+  // 4. 完整状态机 + 真战联调：寻找包含「被诅咒的灯塔」的随机图种子并验证一次性 -20% 敌血生效与清零
+  bool tested_lighthouse_flow = false;
+  for (unsigned seed = 1; seed < 500 && !tested_lighthouse_flow; ++seed) {
+    AdventureManager run(1, seed, MapMode::Procedural);
+    for (NodeId next_id : run.Route().CurrentNode().next_nodes) {
+      if (run.Route().NodeAt(next_id).type != NodeType::Event) {
+        continue;
+      }
+      BattleSetup setup;
+      assert(run.EnterNode(next_id, setup));
+      assert(run.Step() == AdventureStep::Event);
+      assert(run.CurrentEvent().has_value());
+      if (run.CurrentEvent()->event_id != CursedLighthouseEvent::kId) {
+        break;
+      }
+      // 满血选 0 必须被拒绝且留在 Event 阶段
+      std::string fb;
+      assert(!run.ChooseEventOption(0, &fb));
+      assert(run.Step() == AdventureStep::Event && !fb.empty());
+
+      // 选 1 敲响古钟：返回 Map、CurrentEvent 清空、禁止重复结算
+      assert(run.ChooseEventOption(1, &fb));
+      assert(run.Step() == AdventureStep::Map);
+      assert(!run.CurrentEvent().has_value());
+      assert(run.PendingEnemyHpPenaltyPercent() == 20);
+      assert(!run.ChooseEventOption(2, &fb));
+
+      // 沿路线找到第一场战斗（若中间经过其他事件/营地，削弱应保留到真正进战斗时消耗）
+      BattleSetup first_battle;
+      bool entered_battle = false;
+      while (!entered_battle && run.Step() == AdventureStep::Map) {
+        const auto& nexts = run.Route().CurrentNode().next_nodes;
+        assert(!nexts.empty());
+        NodeId pick = nexts.front();
+        for (NodeId cand : nexts) {
+          if (run.Route().NodeAt(cand).type == NodeType::Battle ||
+              run.Route().NodeAt(cand).type == NodeType::Boss) {
+            pick = cand;
+            break;
+          }
+        }
+        assert(run.EnterNode(pick, first_battle));
+        if (run.Step() == AdventureStep::Battle) {
+          entered_battle = true;
+        } else if (run.Step() == AdventureStep::Event) {
+          assert(run.ChooseEventOption(2));
+        } else if (run.Step() == AdventureStep::Camp) {
+          assert(run.ChooseCampRelic(run.AvailableCampRelics().front()));
+        }
+      }
+      assert(entered_battle);
+      assert(first_battle.enemy_hp_penalty_percent == 20);
+      assert(run.PendingEnemyHpPenaltyPercent() == 0);  // 已一次性消耗
+
+      BattleManager battle;
+      assert(battle.StartBattle(first_battle).IsOk());
+      const auto snap = battle.GetSnapshot();
+      assert(!snap.enemies.empty());
+      const auto tier_of = [](int kind) {
+        if (kind == BossEnemy::kKind) return EnemyTier::Boss;
+        if (enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind) {
+          return EnemyTier::Elite;
+        }
+        return EnemyTier::Mob;
+      };
+      for (std::size_t i = 0; i < snap.enemies.size(); ++i) {
+        const int kind = first_battle.enemy_kinds[i];
+        const auto base_enemy = enemy_factory::Create(kind);
+        const int expected_hp = difficulty_config::ScaleEnemyHp(
+            base_enemy->MaxHp(), tier_of(kind), first_battle.difficulty,
+            first_battle.mode, 20);
+        assert(snap.enemies[i].max_hp == expected_hp);
+        assert(snap.enemies[i].hp == expected_hp);
+      }
+
+      // 默认 penalty = 0 时恢复为该难度 100% 血量
+      BattleSetup normal_setup = first_battle;
+      normal_setup.enemy_hp_penalty_percent = 0;
+      assert(battle.StartBattle(normal_setup).IsOk());
+      const auto normal_snap = battle.GetSnapshot();
+      for (std::size_t i = 0; i < normal_snap.enemies.size(); ++i) {
+        const int kind = normal_setup.enemy_kinds[i];
+        const auto base_enemy = enemy_factory::Create(kind);
+        assert(normal_snap.enemies[i].max_hp ==
+               difficulty_config::ScaleEnemyHp(base_enemy->MaxHp(),
+                                               tier_of(kind),
+                                               normal_setup.difficulty,
+                                               normal_setup.mode, 0));
+      }
+
+      tested_lighthouse_flow = true;
+      break;
+    }
+  }
+  assert(tested_lighthouse_flow);
+}
+
+// 难度分级（试玩 / 普通 / 困难）、层级梯度（首领 > 精英 > 小怪）与联机纯血量缩放验证
+void TestDifficultyProfilesAndCoopHpScaling() {
+  // 1. 难度梯度严格递增，且同难度内严格满足 首领 > 精英 > 小怪
+  const auto& p_trial = difficulty_config::GetProfile(Difficulty::Trial);
+  const auto& p_normal = difficulty_config::GetProfile(Difficulty::Normal);
+  const auto& p_hard = difficulty_config::GetProfile(Difficulty::Hard);
+  assert(std::string(p_trial.name) == "试玩");
+  assert(std::string(p_normal.name) == "普通");
+  assert(std::string(p_hard.name) == "困难");
+  for (const auto& prof : difficulty_config::kProfiles) {
+    assert(prof.boss.hp_percent > prof.elite.hp_percent &&
+           prof.elite.hp_percent > prof.mob.hp_percent);
+    assert(prof.boss.damage_percent > prof.elite.damage_percent &&
+           prof.elite.damage_percent > prof.mob.damage_percent);
+    assert(prof.coop_enemy_hp_percent > 100);
+  }
+  assert(p_normal.boss.hp_percent > p_trial.boss.hp_percent);
+  assert(p_hard.boss.hp_percent > p_normal.boss.hp_percent);
+
+  // 2. 战斗内单机缩放：Boss HP、攻击意图、蓄力打断阈值与变招不重复缩放
+  BattleManager battle;
+  auto make_solo_boss = [](Difficulty d) {
+    BattleSetup s;
+    s.mode = GameMode::SinglePlayer;
+    s.difficulty = d;
+    s.players = {{1, 47, {2, 2, 2, 2, 2}, {1, 2}}};
+    s.enemy_kinds = {BossEnemy::kKind};
+    s.seed = 42;
+    return s;
+  };
+  assert(battle.StartBattle(make_solo_boss(Difficulty::Trial)).IsOk());
+  const auto boss_trial = battle.GetSnapshot().enemies[0];
+  assert(boss_trial.max_hp ==
+         difficulty_config::ScaleEnemyHp(44, EnemyTier::Boss, Difficulty::Trial,
+                                         GameMode::SinglePlayer));
+  assert(boss_trial.intent.value ==
+         difficulty_config::ScalePercent(6, p_trial.boss.damage_percent));
+
+  assert(battle.StartBattle(make_solo_boss(Difficulty::Normal)).IsOk());
+  const auto boss_normal = battle.GetSnapshot().enemies[0];
+  assert(boss_normal.max_hp ==
+         difficulty_config::ScaleEnemyHp(44, EnemyTier::Boss, Difficulty::Normal,
+                                         GameMode::SinglePlayer));
+  assert(boss_normal.max_hp > boss_trial.max_hp);
+  assert(boss_normal.intent.value ==
+         difficulty_config::ScalePercent(6, p_normal.boss.damage_percent));
+
+  assert(battle.StartBattle(make_solo_boss(Difficulty::Hard)).IsOk());
+  const auto boss_hard = battle.GetSnapshot().enemies[0];
+  assert(boss_hard.max_hp > boss_normal.max_hp);
+  assert(boss_hard.intent.value > boss_normal.intent.value);
+
+  // 3. 引潮祭司预警轮刷新不能重复放大攻击数值
+  {
+    BattleSetup s;
+    s.mode = GameMode::SinglePlayer;
+    s.difficulty = Difficulty::Hard;
+    s.players = {{1, 47, {3, 3, 3, 3, 3}, {1, 2}}};
+    s.enemy_kinds = {TidePriestEnemy::kKind, TideSpawnEnemy::kKind,
+                     TideSpawnEnemy::kKind};
+    assert(battle.StartBattle(s).IsOk());
+    assert(battle.SubmitEndTurn(1).IsOk());  // 进入第 2 轮预警轮
+    const auto priest = battle.GetSnapshot().enemies[0];
+    const int expected_atk =
+        difficulty_config::ScalePercent(4, p_hard.elite.damage_percent);
+    assert(priest.intent.warning == "下轮献祭");
+    assert(priest.intent.value == expected_atk);
+  }
+
+  // 4. 联机模式仅为对应单机难度的敌人血量缩放，敌人意图伤害与单机保持一致
+  for (Difficulty d : {Difficulty::Trial, Difficulty::Normal, Difficulty::Hard}) {
+    BattleSetup solo;
+    solo.mode = GameMode::SinglePlayer;
+    solo.difficulty = d;
+    solo.players = {{1, 47, {}, {1, 2}}};
+    solo.enemy_kinds = {SlimeEnemy::kKind, CultistEnemy::kKind};
+    solo.seed = 99;
+    assert(battle.StartBattle(solo).IsOk());
+    const auto solo_snap = battle.GetSnapshot();
+
+    BattleSetup coop = solo;
+    coop.mode = GameMode::Cooperative;
+    coop.players.push_back({2, 45, {}, {1, 2}});
+    assert(battle.StartBattle(coop).IsOk());
+    const auto coop_snap = battle.GetSnapshot();
+
+    const int coop_pct = difficulty_config::GetProfile(d).coop_enemy_hp_percent;
+    for (std::size_t i = 0; i < solo_snap.enemies.size(); ++i) {
+      assert(coop_snap.enemies[i].max_hp ==
+             difficulty_config::ScalePercent(solo_snap.enemies[i].max_hp,
+                                             coop_pct));
+      assert(coop_snap.enemies[i].intent.value ==
+             solo_snap.enemies[i].intent.value);
+    }
+  }
+
+  // 5. AdventureManager 透传难度至 BattleSetup 且营地回血按难度生效
+  {
+    PlayerSetup hurt{1, 30, {1, 3, 3, 2, 2}, {1, 2}};
+    AdventureManager run(hurt, 47, 12345, MapMode::Classic, Difficulty::Hard);
+    assert(run.DifficultyLevel() == Difficulty::Hard);
+    assert(run.CampHealAmount() == p_hard.camp_heal_amount);
+    BattleSetup s;
+    assert(run.EnterNode(1, s));
+    assert(s.difficulty == Difficulty::Hard);
+    BattleSnapshot win;
+    win.phase = BattlePhase::Victory;
+    win.players.push_back(MakePlayer(1, 30, 47));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(3, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(4, s));
+    assert(!run.ChooseCampHeal(12));  // 困难模式下不接受试玩版 12 回血
+    assert(run.ChooseCampHeal());     // 默认使用当前难度回血量 (8)
+    assert(run.Hero().hp == 30 + p_hard.camp_heal_amount);
+  }
+}
+
+// 药水契约（成员三验收项）：跨战槽位保持、空槽优先、满槽替换、放弃与幂等保护
+void TestPotionRewardAndCrossBattleInventory() {
+  // 1. 独立种子可复盘且不干扰选牌序列
+  const auto cards_before = reward_manager::GetCardOffers(12345, 6);
+  const PotionId p1 = reward_manager::GetPotionOffer(12345, 6);
+  const PotionId p2 = reward_manager::GetPotionOffer(12345, 6);
+  assert(p1 >= 1 && p1 <= 3 && p1 == p2);
+  assert(reward_manager::GetCardOffers(12345, 6) == cards_before);
+
+  // 2. 跨战斗用例：{1, 2, 2} 消耗下标 1 后回传 {1, 0, 2}，精英后空槽优先/跳过保留原槽位
+  {
+    PlayerSetup hero{1, 40, {1, 3, 3, 2, 2}, {1, 2}, {1, 2, 2}};
+    AdventureManager run(hero, 47, 12345, MapMode::Classic);
+    BattleSetup s;
+    assert(run.EnterNode(1, s));
+    assert(s.players[0].potions == (PotionSlots{1, 2, 2}));
+    BattleSnapshot win;
+    win.phase = BattlePhase::Victory;
+    win.players.push_back(MakePlayer(1, 38, 47));
+    win.players[0].potions = {1, 0, 2};  // 模拟战斗中消耗了 1 号槽
+    run.FinishBattle(win);
+    assert(run.Hero().potions == (PotionSlots{1, 0, 2}));
+    assert(run.SkipReward());
+    assert(run.EnterNode(3, s));
+    assert(s.players[0].potions == (PotionSlots{1, 0, 2}));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(4, s));
+    assert(run.ChooseCampRelic(3));
+    assert(run.EnterNode(6, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.Step() == AdventureStep::PotionReward);
+    const PotionId offer = run.CurrentPotionOffer();
+    assert(offer >= 1 && offer <= 3);
+    // 有空槽（下标 1）时，拒绝覆盖已有药水的 0/2 号槽及越界下标，且无副作用
+    assert(!run.TakePotion(-1));
+    assert(!run.TakePotion(3));
+    assert(!run.TakePotion(0));
+    assert(!run.TakePotion(2));
+    assert(run.Step() == AdventureStep::PotionReward);
+    assert(run.Hero().potions == (PotionSlots{1, 0, 2}));
+    // 放弃后进入 Camp 且下一战仍保持 {1, 0, 2}
+    assert(run.SkipPotion());
+    assert(!run.SkipPotion() && !run.TakePotion(1));
+    assert(run.Step() == AdventureStep::Camp);
+    assert(run.ChooseCampHeal());
+    assert(run.EnterNode(7, s));
+    assert(s.players[0].potions == (PotionSlots{1, 0, 2}));
+  }
+
+  // 3. 满槽替换用例：{1, 2, 3} 满槽时允许替换指定槽位
+  {
+    PlayerSetup hero{1, 40, {1, 3, 3, 2, 2}, {1, 2}, {1, 2, 3}};
+    AdventureManager run(hero, 47, 54321, MapMode::Classic);
+    BattleSetup s;
+    BattleSnapshot win;
+    win.phase = BattlePhase::Victory;
+    win.players.push_back(MakePlayer(1, 40, 47));
+    win.players[0].potions = {1, 2, 3};
+    assert(run.EnterNode(1, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(3, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    assert(run.EnterNode(4, s));
+    assert(run.ChooseCampRelic(3));
+    assert(run.EnterNode(6, s));
+    run.FinishBattle(win);
+    assert(run.SkipReward());
+    const PotionId offer = run.CurrentPotionOffer();
+    assert(run.TakePotion(1));
+    assert(run.Hero().potions == (PotionSlots{1, offer, 3}));
+    assert(run.Step() == AdventureStep::Camp);
+  }
 }
 
 }  // namespace
@@ -1043,6 +1518,10 @@ int main() {
   TestSoloCampaignRealBattleIntegration();
   TestRealBattleBossMidTurnEnrage();
   TestRealCoopMultiEnemyAndAoe();
+  TestProceduralMap10000SeedsAndDeterminism();
+  TestRandomEventsAndBattleIntegration();
+  TestDifficultyProfilesAndCoopHpScaling();
+  TestPotionRewardAndCrossBattleInventory();
   std::cout << "AdventureTest: all unit & 3-module integration assertions passed.\n";
   return 0;
 }

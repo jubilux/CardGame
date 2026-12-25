@@ -99,12 +99,14 @@ private:
     };
 
     BattleSnapshot state_;
+    Difficulty difficulty_ = Difficulty::Trial;
     std::vector<Loadout> gear_;
     std::vector<std::unique_ptr<Enemy>>strategies_;
     std::mt19937 rng_;
     BattleLog log_;
 
     void BeginRound();
+    void ApplyDifficultyToIntent(int enemy_kind, IntentSnapshot& intent) const;
     void Advance(PlayerId after);
     void EnemyTurn();
     void RefreshIntent(std::size_t index);

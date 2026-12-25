@@ -10,7 +10,7 @@
 class AdventureManager;
 class GameSession;
 
-enum class RewardSceneMode { CardReward, CampRest };
+enum class RewardSceneMode { CardReward, CampRest, PotionReward };
 
 struct RewardCardOption {
   CardId id = 0;
@@ -34,6 +34,8 @@ struct RewardSceneData {
   std::vector<RewardCardOption> card_offers;
   std::vector<CampRelicOption> relic_offers;
   bool elite = false;
+  PotionId potion_offer = 0;
+  PotionSlots potions{};
 };
 
 struct RewardSceneCallbacks {
@@ -42,6 +44,8 @@ struct RewardSceneCallbacks {
   std::function<void()> on_camp_heal;
   std::function<void(RelicId)> on_camp_relic;
   std::function<void()> on_return_menu;
+  std::function<void(int)> on_take_potion;
+  std::function<void()> on_skip_potion;
 };
 
 // 战后 3 选 1 选牌奖励与灯塔营地休整二选一场景：
@@ -68,6 +72,8 @@ class RewardScene : public cocos2d::Scene {
                            const cocos2d::Vec2& origin);
   void BuildCampRestView(const cocos2d::Size& visible_size,
                          const cocos2d::Vec2& origin);
+  void BuildPotionRewardView(const cocos2d::Size& visible_size,
+                             const cocos2d::Vec2& origin);
 
   RewardSceneData data_;
   RewardSceneCallbacks callbacks_;

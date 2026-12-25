@@ -73,10 +73,11 @@ void NetworkBattleSync::SetReady(int role, bool ready) {
     else if (role >= 1 && role <= 2)
         Send(MessageType::PlayerReady, 0, std::to_string(role) + " " + (ready ? "1" : "0"));
 }
-void NetworkBattleSync::StartBattle() {
+void NetworkBattleSync::StartBattle(Difficulty difficulty) {
     if (!host_ || stage_ != NetStage::Room || !room_.CanStart()) return;
     BattleSetup setup;
     setup.mode = GameMode::Cooperative;
+    setup.difficulty = difficulty;
     setup.seed = seed_;
     setup.enemy_kinds = { 1, 2 };
     for (auto seat : room_.Seats()) {

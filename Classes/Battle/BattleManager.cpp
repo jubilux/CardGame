@@ -11,6 +11,20 @@
 
 using std::to_string;
 
+namespace {
+
+EnemyTier ClassifyEnemyTier(int kind) {
+    if (kind == BossEnemy::kKind) {
+        return EnemyTier::Boss;
+    }
+    if (enemy_factory::IsElite(kind) || kind == TideSpawnEnemy::kKind) {
+        return EnemyTier::Elite;
+    }
+    return EnemyTier::Mob;
+}
+
+}  // namespace
+
 bool BattleSnapshot::IsFinished() const {
     return phase == BattlePhase::Victory || phase == BattlePhase::Defeat;
 }
@@ -28,6 +42,7 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
 
     // 配置全部有效后再替换当前战斗，避免初始化失败破坏已有进度。
     BattleManager next;
+    next.difficulty_ = setup.difficulty;
     next.rng_.seed(setup.seed);
     next.state_.seed = setup.seed;
     CardInstanceId instance = 1;
@@ -52,6 +67,10 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
             if (!gear.relics.Add(relic)) return invalid;
         }
         player.relics = gear.relics.Ids();
+        for (PotionId potion : input.potions) {
+            if (potion < 0) return invalid;
+        }
+        player.potions = input.potions;
 
         const auto deck = input.deck.empty() ? gear.role->StarterDeck() : input.deck;
         std::vector<CardSnapshot> batch;
@@ -69,7 +88,10 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
         auto& snapshot = next.state_.enemies.emplace_back();
         snapshot.id = 101 + static_cast<int>(next.strategies_.size());
         snapshot.kind = kind;
-        snapshot.hp = snapshot.max_hp = enemy->MaxHp();
+        const int scaled_hp = difficulty_config::ScaleEnemyHp(
+            enemy->MaxHp(), ClassifyEnemyTier(kind), setup.difficulty,
+            setup.mode, setup.enemy_hp_penalty_percent);
+        snapshot.hp = snapshot.max_hp = scaled_hp;
         next.strategies_.push_back(std::move(enemy));
     }
 
@@ -83,6 +105,44 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
     return {};
 }
 
+void BattleManager::ApplyDifficultyToIntent(int enemy_kind,
+                                            IntentSnapshot& intent) const {
+    if (intent.skip_action) {
+        return;
+    }
+    const auto& profile = difficulty_config::GetProfile(difficulty_);
+    const EnemyTier tier = ClassifyEnemyTier(enemy_kind);
+    const auto& scale = profile.ScaleFor(tier);
+    if (intent.type == IntentType::Defend) {
+        if (intent.value > 0) {
+            intent.value =
+                difficulty_config::ScalePercent(intent.value, scale.block_percent);
+        }
+        return;
+    }
+    if (intent.value > 0) {
+        intent.value =
+            difficulty_config::ScalePercent(intent.value, scale.damage_percent);
+    }
+    if (intent.type == IntentType::AoeAttack && intent.secondary_value > 0) {
+        intent.secondary_value = difficulty_config::ScalePercent(
+            intent.secondary_value, scale.block_percent);
+    }
+    if (intent.opening_block > 0) {
+        intent.opening_block = difficulty_config::ScalePercent(
+            intent.opening_block, scale.block_percent);
+    }
+    if (intent.reflect_damage > 0) {
+        intent.reflect_damage = difficulty_config::ScalePercent(
+            intent.reflect_damage, scale.damage_percent);
+    }
+    if (intent.value > 0 && intent.interrupt.threshold > 0 &&
+        intent.interrupt.progress == 0) {
+        intent.interrupt.threshold = difficulty_config::ScalePercent(
+            intent.interrupt.threshold, profile.elite_interrupt_percent);
+    }
+}
+
 void BattleManager::BeginRound() {
     ++state_.round;
     log_.Add("━━ 第 " + to_string(state_.round) + " 回合 ━━");
@@ -92,6 +152,7 @@ void BattleManager::BeginRound() {
         if (enemy.hp > 0) {
             enemy.intent = strategies_[i]->ChooseIntent(
                 enemy, state_.round, state_.players);
+            ApplyDifficultyToIntent(enemy.kind, enemy.intent);
             GainBlock(enemy.id, enemy.intent.opening_block);
         }
     }
@@ -249,7 +310,18 @@ void BattleManager::RefreshIntent(
     }
     if (intent)
     {
+        const bool same_action =
+            intent->type == enemy.intent.type &&
+            intent->value == enemy.intent.value &&
+            intent->secondary_value == enemy.intent.secondary_value &&
+            intent->opening_block == enemy.intent.opening_block &&
+            intent->reflect_damage == enemy.intent.reflect_damage &&
+            intent->interrupt.threshold == enemy.intent.interrupt.threshold;
         enemy.intent = *intent;
+        if (!same_action)
+        {
+            ApplyDifficultyToIntent(enemy.kind, enemy.intent);
+        }
     }
 
     // 仅首次进入狂暴状态时产生事件
