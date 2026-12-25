@@ -36,7 +36,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(FOGHARBOR_BUILD_GAME "Build the Cocos2d-x graphical game" ON)
 include(CTest)
 add_library(fog_logic STATIC
-    Classes/Cards/Card.cpp Classes/Cards/CardFactory.cpp
+    Classes/Cards/Card.cpp Classes/Cards/CardFactory.cpp Classes/Cards/PotionFactory.cpp
     Classes/Cards/Character.cpp Classes/Cards/Relic.cpp Classes/Cards/RelicManager.cpp
     Classes/Adventure/Enemy.cpp Classes/Adventure/EnemyFactory.cpp
     Classes/Adventure/MapManager.cpp Classes/Adventure/RewardManager.cpp
@@ -209,5 +209,7 @@ endif()
 
 if(LINUX OR WINDOWS)
     cocos_get_resource_path(APP_RES_DIR ${APP_NAME})
-    cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
+    add_custom_command(TARGET ${APP_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/Resources" "$<TARGET_FILE_DIR:${APP_NAME}>/Resources")
 endif()

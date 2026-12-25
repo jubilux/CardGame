@@ -59,6 +59,7 @@ void Codec() {
   p.discard_count = 2;
   p.hand = {{99, 5}, {100, 6}};
   p.relics = {1, 2, 4};
+  p.potions = {1, 0, 3};
   s.players = {p};
   EnemySnapshot e;
   e.id = 101;
@@ -84,6 +85,7 @@ void Codec() {
   BattleSnapshot decoded;
   CHECK(wire::Decode(enc, decoded));
   CHECK(wire::Encode(decoded) == enc);
+  CHECK(decoded.players[0].potions == p.potions);
   CHECK(decoded.enemies[0].intent.interrupt.threshold == 12);
   CHECK(decoded.enemies[0].intent.interrupt.progress == 7);
   CHECK(decoded.enemies[0].intent.opening_block == 9);
@@ -300,7 +302,7 @@ void Duplicates() {
   std::cout
       << "sync: duplicate sequence rejected, disconnect surfaced passed\n";
 }
-/*int main() {
+int main() {
   try {
     Codec();
     Rooms();
@@ -345,4 +347,4 @@ void Duplicates() {
     std::cerr << e.what() << '\n';
     return 1;
   }
-}*/
+}
