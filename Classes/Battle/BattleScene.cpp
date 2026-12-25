@@ -9,6 +9,8 @@
 #include "Cards/HandLayer.h"
 #include "Cards/CardView.h"
 #include "Cards/RelicLayer.h"
+#include "Cards/PotionFactory.h"
+#include "Cards/PotionLayer.h"
 
 #include "Adventure/EnemyView.h"
 
@@ -584,6 +586,19 @@ bool BattleScene::CreateBattleAreas()
 
     addChild(floating_layer_, 7);
 
+    if (!link_ && setup_.mode == GameMode::SinglePlayer)
+    {
+        potion_layer_ = PotionLayer::create();
+        if (!potion_layer_) return false;
+        potion_layer_->setPosition(Vec2(365, 663));
+        potion_layer_->SetOnSelect([this](int index, PotionId id) {
+            SelectPotion(index, id);
+            });
+        addChild(potion_layer_, 11);
+
+        if (!InitPotionOverlay()) return false;
+    }
+
     BindDrag();
 
     return true;
@@ -630,7 +645,9 @@ void BattleScene::CreateHUD()
         if (static_cast<int>(cards->size()) != count) return;
 
         CancelDrag();
+        CancelPotionTarget();
         hud_layer_->OpenPile(type, *cards);
+        RefreshPotions();
         });
 }
 
@@ -777,8 +794,256 @@ void BattleScene::ShowPhase(
             nullptr));
 }
 
+bool BattleScene::CanUsePotion() const
+{
+    return potion_layer_ && !link_ && setup_.mode == GameMode::SinglePlayer &&
+        IsMyTurn() && !dragging_ && !played_card_id_ && !resolving_turn_ &&
+        !has_pending_snapshot_ && !IsPlayingBattleEvents() &&
+        hud_layer_ && !hud_layer_->IsPileOpen();
+}
+
+void BattleScene::RefreshPotions()
+{
+    if (!potion_layer_) return;
+    const auto* player = GetLocalPlayer();
+    const bool allowed = CanUsePotion();
+    if (!allowed) CancelPotionTarget();
+    const bool visible = player && !snapshot_.IsFinished() &&
+        hud_layer_ && !hud_layer_->IsPileOpen();
+    if (visible != potion_layer_->isVisible()) potion_layer_->setVisible(visible);
+    // PotionLayer 内部会跳过数据及可用性未变化的刷新。
+    potion_layer_->Refresh(player ? player->potions : PotionSlots{},
+        allowed && pending_potion_.slot_index < 0);
+}
+
+bool BattleScene::InitPotionOverlay()
+{
+    // 子按钮优先接收事件；余下的触点由遮罩吞掉，不穿透到手牌和结束回合。
+    potion_overlay_ = Node::create();
+    potion_overlay_->setVisible(false);
+    addChild(potion_overlay_, 31);
+    potion_menu_ = Node::create();
+    potion_overlay_->addChild(potion_menu_);
+    auto* panel = DrawNode::create();
+    const Vec2 border[] = { { -109,-35 },{ -102,-42 },{ 102,-42 },{ 109,-35 },
+                           { 109,35 },{ 102,42 },{ -102,42 },{ -109,35 } };
+    panel->drawPolygon(border, 8, Color4F(.036f, .085f, .12f, .98f),
+        .8f, Color4F(.76f, .63f, .38f, 1));
+    potion_menu_->addChild(panel);
+
+    const Color4B gold(245, 219, 157, 255);
+    potion_title_ = ui_helper::CreateLabel("", 18, gold);
+    potion_title_->setPosition(Vec2(0, 20));
+    potion_menu_->addChild(potion_title_, 1);
+    auto* use = ui_helper::CreateButton("使用", Size(92, 36),
+        [this]() { ChoosePotionAction(false); });
+    auto* drop = ui_helper::CreateButton("丢弃", Size(92, 36),
+        [this]() { ChoosePotionAction(true); });
+    if (!use || !drop) return false;
+    use->setPosition(Vec2(-50, -16));
+    drop->setPosition(Vec2(50, -16));
+    potion_menu_->addChild(use, 1);
+    potion_menu_->addChild(drop, 1);
+
+    potion_aim_ = DrawNode::create();
+    potion_overlay_->addChild(potion_aim_, 1);
+    potion_tip_ = ui_helper::CreateLabel("", 17, gold);
+    potion_tip_->setPosition(Vec2(848, 624));
+    potion_tip_->enableOutline(Color4B(7, 14, 22, 240), 2);
+    potion_overlay_->addChild(potion_tip_, 2);
+
+    auto* mouse = EventListenerMouse::create();
+    mouse->onMouseMove = [this](EventMouse* e) {
+        if (pending_potion_.slot_index < 0) return;
+        if (aiming_potion_) AimPotionAt(Vec2(e->getCursorX(), e->getCursorY()));
+        e->stopPropagation();
+        };
+    mouse->onMouseDown = [this](EventMouse* e) {
+        if (pending_potion_.slot_index >= 0 &&
+            e->getMouseButton() == EventMouse::MouseButton::BUTTON_RIGHT) {
+            CancelPotionTarget();
+            e->stopPropagation();
+        }
+        };
+    auto* keys = EventListenerKeyboard::create();
+    keys->onKeyPressed = [this](EventKeyboard::KeyCode code, Event* e) {
+        if (pending_potion_.slot_index >= 0 && code == EventKeyboard::KeyCode::KEY_ESCAPE) {
+            CancelPotionTarget();
+            e->stopPropagation();
+        }
+        };
+    auto* touch = EventListenerTouchOneByOne::create();
+    touch->setSwallowTouches(true);
+    touch->onTouchBegan = [this](Touch* t, Event*) {
+        if (pending_potion_.slot_index < 0) return false;
+        if (potion_touch_ != -1) return true;
+        potion_touch_ = t->getID();
+        if (aiming_potion_) AimPotionAt(t->getLocation());
+        return true;
+        };
+    touch->onTouchMoved = [this](Touch* t, Event*) {
+        if (aiming_potion_ && t->getID() == potion_touch_) AimPotionAt(t->getLocation());
+        };
+    touch->onTouchCancelled = [this](Touch* t, Event*) {
+        if (t->getID() == potion_touch_) CancelPotionTarget();
+        };
+    touch->onTouchEnded = [this](Touch* t, Event*) {
+        if (t->getID() != potion_touch_) return;
+        potion_touch_ = -1;
+        if (!aiming_potion_) {
+            if (!Rect(-109, -42, 218, 84).containsPoint(
+                potion_menu_->convertToNodeSpace(t->getLocation()))) CancelPotionTarget();
+            return;
+        }
+        auto cmd = pending_potion_;
+        cmd.target_id = AimPotionAt(t->getLocation());
+        if (cmd.target_id != 0) SubmitPotion(cmd);
+        else CancelPotionTarget();
+        };
+    auto* dispatch = getEventDispatcher();
+    dispatch->addEventListenerWithSceneGraphPriority(mouse, potion_overlay_);
+    dispatch->addEventListenerWithSceneGraphPriority(keys, potion_overlay_);
+    dispatch->addEventListenerWithSceneGraphPriority(touch, potion_overlay_);
+    return true;
+}
+
+void BattleScene::CancelPotionTarget()
+{
+    if (pending_potion_.slot_index < 0) return;
+    pending_potion_ = UsePotionCommand{};
+    potion_touch_ = -1;
+    aiming_potion_ = false;
+    potion_aim_->clear();
+    potion_overlay_->setVisible(false);
+}
+
+void BattleScene::SelectPotion(int index, PotionId id)
+{
+    if (!CanUsePotion() || pending_potion_.slot_index >= 0) return;
+    const auto* player = GetLocalPlayer();
+    const auto box = potion_layer_->GetSlotWorldBounds(index);
+    auto potion = potion_factory::Create(id);
+    if (!player || !box || !potion || index < 0 || index >= config::kPotionSlotCount ||
+        player->potions[index] != id) return;
+
+    pending_potion_ = UsePotionCommand{ local_player_id_, index, id, 0, 0 };
+    // 通过药水栏自己的 setVisible 清空旧悬浮提示，不访问其内部节点。
+    potion_layer_->setVisible(false);
+    potion_layer_->setVisible(true);
+    potion_origin_ = potion_overlay_->convertToNodeSpace(Vec2(box->getMidX(), box->getMidY()));
+    potion_menu_->setPosition(Vec2(potion_origin_.x, potion_origin_.y - 73));
+    potion_title_->setString(potion->Info().name);
+    potion_menu_->setVisible(true);
+    potion_tip_->setVisible(false);
+    potion_overlay_->setVisible(true);
+    RefreshPotions();
+}
+
+void BattleScene::ChoosePotionAction(bool discard)
+{
+    if (pending_potion_.slot_index < 0 || aiming_potion_) return;
+    auto cmd = pending_potion_;
+    auto potion = potion_factory::Create(cmd.potion_id);
+    if (!CanUsePotion() || !potion) { CancelPotionTarget(); return; }
+    const auto& info = potion->Info();
+    if (discard) {
+        CancelPotionTarget();
+        ui_helper::ShowConfirmDialog(this, "丢弃药水", "确定丢弃" + info.name + "吗？",
+            [this, cmd]() {
+                if (!CanUsePotion() || pending_potion_.slot_index >= 0) return;
+                const auto result = battle_.SubmitDiscardPotion(
+                    cmd.player_id, cmd.slot_index, cmd.potion_id);
+                if (result.IsOk()) RefreshFromSnapshot();
+                else ui_helper::ShowToast(this, result.message, true);
+            });
+        return;
+    }
+    if (info.target == TargetType::Self) {
+        cmd.target_id = cmd.player_id;
+        SubmitPotion(cmd);
+        return;
+    }
+    if (info.target != TargetType::SingleEnemy) { CancelPotionTarget(); return; }
+    aiming_potion_ = true;
+    potion_touch_ = -1;
+    potion_menu_->setVisible(false);
+#if CC_TARGET_PLATFORM == CC_PLATFORM_ANDROID || CC_TARGET_PLATFORM == CC_PLATFORM_IOS
+    potion_tip_->setString("点击敌人使用" + info.name + " · 点空白取消");
+#else
+    potion_tip_->setString("点击确认使用" + info.name + " · Esc 或右键取消");
+#endif
+    potion_tip_->setVisible(true);
+    AimPotionAt(potion_overlay_->convertToWorldSpace(potion_origin_ + Vec2(-50, -89)));
+}
+
+EntityId BattleScene::AimPotionAt(const Vec2& world)
+{
+    auto* ink = potion_aim_;
+    ink->clear();
+    Vec2 end = potion_overlay_->convertToNodeSpace(world);
+    const Vec2 start = potion_origin_;
+    const Color4F coral(1.f, .37f, .21f, 1.f);
+    const Color4F glow(1.f, .23f, .10f, .24f);
+    EntityId hit = 0;
+    for (auto* view : enemy_views_) {
+        if (!view || !view->isVisible()) continue;
+        const auto id = view->GetEnemyId();
+        const auto alive = std::any_of(snapshot_.enemies.begin(), snapshot_.enemies.end(),
+            [id](const EnemySnapshot& e) { return e.id == id && e.hp > 0; });
+        const auto size = view->getContentSize();
+        if (!alive || !Rect(0, 0, size.width, size.height).containsPoint(
+            view->convertToNodeSpace(world))) continue;
+        hit = id;
+        const auto corner = [this, view](Vec2 p) {
+            return potion_overlay_->convertToNodeSpace(view->convertToWorldSpace(p));
+            };
+        end = corner(Vec2(size.width * .5f, size.height * .5f));
+        for (int x : {-1, 1}) for (int y : {-1, 1}) {
+            Vec2 c = corner(Vec2(x < 0 ? 0.f : size.width, y < 0 ? 0.f : size.height));
+            ink->drawSegment(c, c - Vec2(16.f * x, 0), 1.35f, coral);
+            ink->drawSegment(c, c - Vec2(0, 16.f * y), 1.35f, coral);
+        }
+        break;
+    }
+    if (start.distance(end) < 16.f) return hit;
+    const Vec2 control(start.x + (end.x - start.x) * .55f, start.y + (end.y - start.y) * .18f);
+    Vec2 dir = end - control;
+    dir.normalize();
+    const Vec2 side(-dir.y, dir.x);
+    const Vec2 neck = end - dir * 13.f;
+    Vec2 prev = start;
+    for (int i = 1; i <= 40; ++i) {
+        const float t = i / 40.f, u = 1.f - t;
+        const Vec2 p = start * (u * u) + control * (2 * u * t) + neck * (t * t);
+        ink->drawSegment(prev, p, 3.2f, glow);
+        ink->drawSegment(prev, p, 1.35f, coral);
+        prev = p;
+    }
+    ink->drawTriangle(end, neck + side * 6.f, neck - side * 6.f, coral);
+    ink->drawSolidCircle(start, 3.f, 0, 16, coral);
+    return hit;
+}
+
+void BattleScene::SubmitPotion(UsePotionCommand cmd)
+{
+    const bool allowed = CanUsePotion();
+    CancelPotionTarget();
+    if (!allowed) return;
+    const auto result = battle_.SubmitUsePotion(cmd);
+    if (!result.IsOk())
+    {
+        ui_helper::ShowToast(this, result.message, true);
+        RefreshPotions();
+        return;
+    }
+    // 与出牌共用战斗事件播放和最终快照提交，但不调用手牌出牌回调。
+    RefreshFromSnapshot();
+    RefreshPotions();
+}
+
 void BattleScene::RefreshFromSnapshot()
 {
+    CancelPotionTarget();
     if (link_) {
         CancelDrag();
         selected_card_id_ = 0;
@@ -904,6 +1169,7 @@ void BattleScene::RefreshFromSnapshot()
                     next.discard_count;
 
                 player.relics = next.relics;
+                player.potions = next.potions;
 
                 break;
             }
@@ -927,6 +1193,8 @@ void BattleScene::RefreshFromSnapshot()
 
         hint_label_->setString("");
     }
+
+    RefreshPotions();
 
     // 禁止动画期间提前进入下一关
     continue_button_->setVisible(false);
@@ -980,6 +1248,8 @@ void BattleScene::RefreshAllViews()
     {
         relic_layer_->Refresh({});
     }
+
+    RefreshPotions();
 
     // 重置继续按钮
     continue_button_->setEnabled(true);
@@ -1968,6 +2238,7 @@ void BattleScene::PlayDrawCards(
         event_wait_time_ = std::max(
             event_wait_time_,
             duration);
+        RefreshPotions();
 
         if (hud_layer_)
         {
@@ -2126,6 +2397,7 @@ BattleScene::GetSelectedCard() const
 
 void BattleScene::OnEndTurn()
 {
+    CancelPotionTarget();
     if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     if (IsPlayingBattleEvents())
     {
@@ -2158,6 +2430,7 @@ void BattleScene::OnEndTurn()
 
 void BattleScene::OnReturnToMenu()
 {
+    CancelPotionTarget();
     if (hud_layer_ && hud_layer_->IsPileOpen()) return;
     CancelDrag();
 
@@ -2172,6 +2445,7 @@ void BattleScene::OnReturnToMenu()
 }
 void BattleScene::OnRestart()
 {
+    CancelPotionTarget();
     if (link_) {
         ui_helper::ShowToast(this, "双人战斗请返回大厅重新建房");
         return;
@@ -2265,6 +2539,7 @@ bool BattleScene::PumpOnline(float dt)
 void BattleScene::update(float dt)
 {
     if (link_ && !PumpOnline(dt)) return;
+    RefreshPotions();
     // =====================================
     // 1. 处理成功出牌
     // =====================================
@@ -2344,9 +2619,9 @@ void BattleScene::update(float dt)
         ShowPhase(snapshot_.phase == BattlePhase::Victory ? "战斗胜利" : "战斗失败");
     }
 
-// =====================================
-// 6. 战斗胜利，自动进入结算
-// =====================================
+    // =====================================
+    // 6. 战斗胜利，自动进入结算
+    // =====================================
 
     if (snapshot_.phase == BattlePhase::Victory)
     {
@@ -2418,6 +2693,7 @@ void BattleScene::BindDrag()
 
 bool BattleScene::BeginDrag(CardInstanceId id)
 {
+    if (pending_potion_.slot_index >= 0) return false;
     if (hud_layer_ && hud_layer_->IsPileOpen()) return false;
     if (dragging_ ||
         played_card_id_ ||
@@ -2466,6 +2742,7 @@ bool BattleScene::BeginDrag(CardInstanceId id)
     drag_type_ = card->Info().target;
 
     dragging_ = true;
+    RefreshPotions();
 
     have_anchor_ = false;
 
@@ -3326,6 +3603,7 @@ void BattleScene::CancelDrag()
 
 void BattleScene::onExit()
 {
+    CancelPotionTarget();
     if (hud_layer_) hud_layer_->ClosePile();
     CancelDrag();
 
