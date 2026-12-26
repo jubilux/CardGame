@@ -300,7 +300,7 @@ void TestCombos() {
 
 }  // namespace
 
-/*int main() {
+int main() {
     try {
         TestEffects();
         TestAttacks();
@@ -315,4 +315,4 @@ void TestCombos() {
         std::cerr << "CardTest failed: " << error.what() << '\n';
         return 1;
     }
-}*/
+}

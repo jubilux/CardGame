@@ -77,7 +77,7 @@ std::string Pack(const NetworkMessage &m) {
   if (static_cast<unsigned>(m.type) > 8)
     throw std::invalid_argument("message type");
   std::ostringstream out;
-  out << 2 << ' ' << static_cast<int>(m.type) << ' ' << m.sequence_no << ' '
+  out << 3 << ' ' << static_cast<int>(m.type) << ' ' << m.sequence_no << ' '
       << std::quoted(m.payload);
   auto result = out.str();
   if (result.size() > kMaxFrame)
@@ -91,7 +91,7 @@ bool Unpack(const std::string &s, NetworkMessage &out) {
   int version, type;
   unsigned long long seq;
   NetworkMessage m;
-  if (!(in >> version >> type) || version != 2 || type < 0 || type > 8)
+  if (!(in >> version >> type) || version != 3 || type < 0 || type > 8)
     return false;
   in >> std::ws;
   if (in.peek() < '0' || in.peek() > '9')
@@ -113,7 +113,7 @@ bool Unpack(const std::string &s, NetworkMessage &out) {
 }
 std::string Encode(const BattleSnapshot &s) {
   Writer w;
-  w.U(2);
+  w.U(3);
   w.I(s.round);
   w.I(static_cast<int>(s.phase));
   w.I(s.active_player_id);
@@ -134,6 +134,7 @@ std::string Encode(const BattleSnapshot &s) {
     w.U(static_cast<unsigned>(p.relics.size()));
     for (auto id : p.relics)
       w.I(id);
+    for (auto potion : p.potions) w.I(potion);
   }
   w.U(static_cast<unsigned>(s.enemies.size()));
   for (const auto &e : s.enemies) {
@@ -190,7 +191,7 @@ bool Decode(const std::string &data, BattleSnapshot &out) {
       raw.push_back(static_cast<char>((a << 4) | b));
     }
     Reader r{raw};
-    if (r.U() != 2)
+    if (r.U() != 3)
       return false;
     BattleSnapshot s;
     s.round = r.Nonnegative();
@@ -228,6 +229,9 @@ bool Decode(const std::string &data, BattleSnapshot &out) {
         if (id <= 0)
           return false;
         p.relics.push_back(id);
+      }
+      for (auto& potion : p.potions) {
+        potion = r.Count(3); // Currently registered items 1..3, zero is empty.
       }
       s.players.push_back(p);
     }
