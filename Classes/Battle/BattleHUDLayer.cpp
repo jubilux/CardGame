@@ -4,15 +4,13 @@
 #include "Cards/CardView.h"
 #include "Cards/Character.h"
 #include "ui/UILayout.h"
-#include <algorithm>
-
-#include <string>
-#include <utility>
-#include <cmath>
+#include <algorithm>  // 最大值、最小值及数值范围限制
+#include <string>     // 字符串处理与数值转换
+#include <utility>    // 移动语义，转移回调函数
+#include <cmath>      // 三角函数及动画相关数学计算
 
 USING_NS_CC;
 
-// 牌堆浏览只属于 HUD，不另建源文件。
 namespace {
     const Rect panel(106, 48, 1068, 624);
     const Rect viewport(134, 86, 1012, 478);
@@ -24,37 +22,85 @@ namespace {
     constexpr float cardHeight = 222;
 }
 
+/**
+ * 牌堆查看面板类。
+ *
+ * 继承自 cocos2d::Layer，负责抽牌堆和弃牌堆的卡牌展示、
+ * 网格布局、滚动浏览及卡牌放大预览。
+ *
+ * 作为 BattleHUDLayer 的私有嵌套类，封装牌堆浏览的具体实现。
+ * 通过保存卡牌编号副本实现只读展示，避免影响实际战斗数据。
+ * 使用回调函数通知外部面板关闭事件，降低组件间的耦合。
+ */
 class BattleHUDLayer::PilePanel final : public cocos2d::Layer
 {
 public:
+    // Cocos2d-x 对象创建宏
     CREATE_FUNC(PilePanel);
+
+    // 重写父类初始化函数
     bool init() override;
+
+    // 面板的打开与关闭
     void Open(PileType type, const std::vector<CardId>& cards);
     void Close();
+
+    // 查询面板是否处于打开状态
     bool IsOpen() const { return open_; }
+
+    // 设置面板关闭时的回调函数
     void SetOnClose(std::function<void()> callback);
 
 private:
+    // 卡牌网格布局
     void RebuildGrid();
+
+    // 卡牌放大预览的显示与隐藏
     void ShowPreview(CardId id);
     void HidePreview();
+
+    // 卡牌列表滚动
     void ScrollBy(float distance);
+
+    // 卡牌点击命中检测与坐标转换
     int Hit(const cocos2d::Vec2& point) const;
     cocos2d::Vec2 Local(const cocos2d::Vec2& world) const;
+
+    // 面板关闭回调
     std::function<void()> on_close_;
+
+    // 当前展示的卡牌编号列表
     std::vector<CardId> cards_;
+
+    // 卡牌中心坐标，用于点击区域判定
     std::vector<cocos2d::Vec2> centers_;
+
+    // 卡牌网格节点与放大预览节点
     cocos2d::Node* grid_ = nullptr;
     cocos2d::Node* preview_ = nullptr;
+
+    // 面板标题、操作提示、卡牌数量及空牌堆提示
     cocos2d::Label* title_ = nullptr;
     cocos2d::Label* hint_ = nullptr;
     cocos2d::Label* count_ = nullptr;
     cocos2d::Label* empty_ = nullptr;
+
+    // 滚动条绘制节点
     cocos2d::DrawNode* bar_ = nullptr;
+
+    // 当前查看的牌堆类型
     PileType type_ = PileType::Draw;
+
+    // 当前预览的卡牌编号，0 表示未预览
     CardId preview_id_ = 0;
+
+    // 当前滚动偏移量与最大滚动距离
     float scroll_ = 0, max_scroll_ = 0;
+
+    // 面板打开状态与触摸移动标记
     bool open_ = false, moved_ = false;
+
+    // 当前触摸点编号，-1 表示无活动触摸点
     int finger_ = -1;
 };
 
