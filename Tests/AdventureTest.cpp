@@ -1149,11 +1149,34 @@ void TestRandomEventsAndBattleIntegration() {
     assert(res_ok.applied && ok_hp.hp == 1 && ok_hp.relics.size() == 3 &&
            ok_hp.relics.back() == snap_ok.offered_relic_id);
 
-    PlayerSetup all_relics{1, 45, {1, 1, 3, 3, 2}, {1, 2, 3, 4}};
-    const auto snap_full = ev->BuildSnapshot(11, all_relics, 48);
+    // 有空药水槽（下标 1）时：选项 1 确定性赠送锁存药水至首个空槽，不改生命与其他槽位
+    PlayerSetup with_empty_slot{
+        1, 40, {1, 1, 3, 3, 2}, {1, 2, 3, 4}, {1, 0, 2}};
+    const auto snap_potion = ev->BuildSnapshot(11, with_empty_slot, 48);
+    const auto snap_potion_repeat = ev->BuildSnapshot(11, with_empty_slot, 48);
+    assert(!snap_potion.options[0].enabled);
+    assert(snap_potion.offered_potion_id >= 1 &&
+           snap_potion.offered_potion_id <= 3);
+    assert(snap_potion.offered_potion_id ==
+           snap_potion_repeat.offered_potion_id);
+    const auto res_potion =
+        ev->ResolveOption(1, snap_potion, with_empty_slot, 48);
+    assert(res_potion.applied && with_empty_slot.hp == 40);
+    assert(with_empty_slot.potions ==
+           (PotionSlots{1, snap_potion.offered_potion_id, 2}));
+
+    // 3 格药水槽全满时：选项 1 优雅降级为安全回血 +6（截断至生命上限）且保留原有药水
+    PlayerSetup full_potions{1, 45, {1, 1, 3, 3, 2}, {1, 2, 3, 4}, {1, 2, 3}};
+    const auto snap_full = ev->BuildSnapshot(11, full_potions, 48);
     assert(!snap_full.options[0].enabled);
-    const auto res_heal = ev->ResolveOption(1, snap_full, all_relics, 48);
-    assert(res_heal.applied && all_relics.hp == 48);
+    const auto res_heal = ev->ResolveOption(1, snap_full, full_potions, 48);
+    assert(res_heal.applied && full_potions.hp == 48);
+    assert(full_potions.potions == (PotionSlots{1, 2, 3}));
+
+    // 满槽且满血时也能安全结算，不溢出生命上限
+    const auto res_full_hp = ev->ResolveOption(1, snap_full, full_potions, 48);
+    assert(res_full_hp.applied && full_potions.hp == 48);
+    assert(full_potions.potions == (PotionSlots{1, 2, 3}));
   }
 
   // 2. 迷雾商人：以旧换新仅换 1 张基础牌；精简仅删 1 张；5 张下限拒绝且无副作用
