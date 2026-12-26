@@ -1168,7 +1168,24 @@ namespace
                     ui_helper::ShowToast(this, "无法加载战斗", true);
                     return;
                 }
-                fight->SetSoloCallbacks([](const BattleSnapshot&) { Go(ModePage()); }, [] { Back(); });
+                // Keep the shared connection alive on the result page. The host may
+                // still have the terminal snapshot queued for its peer.
+                auto connection = sync;
+                fight->SetSoloCallbacks(
+                    [connection](const BattleSnapshot& snapshot) {
+                        if (!snapshot.IsFinished()) return;
+                        ResultSceneCallbacks callbacks;
+                        callbacks.on_restart = [] { Go(HarborLobby::create()); };
+                        callbacks.on_return_menu = [] { Go(ModePage()); };
+                        auto* result = ResultScene::CreateWithData(
+                            ResultScene::BuildDataFromCoopSnapshot(snapshot),
+                            std::move(callbacks));
+                        if (!result) return;
+                        result->schedule([connection](float) { connection->Tick(); },
+                                         "coop-result-network-pump");
+                        Go(result);
+                    },
+                    [] { Back(); });
                 leaving = true;
                 Go(fight);
             }
