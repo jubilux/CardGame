@@ -10,6 +10,7 @@
 #include "Adventure/AdventureSceneCommon.h"
 #include "Cards/CardFactory.h"
 #include "Cards/CardView.h"
+#include "Cards/PotionFactory.h"
 #include "Cards/Relic.h"
 #include "UI/UIHelper.h"
 #include "ui/CocosGUI.h"
@@ -20,6 +21,9 @@ namespace {
 
 constexpr const char* kCardPickSfxPath = "ui/button/click.ogg";
 constexpr const char* kRelicAtlasPath = "ui/relics/atlas.png";
+constexpr const char* kPotionAtlasPath = "ui/potions/atlas.png";
+constexpr float kPotionIconWidth = 14.0f;
+constexpr float kPotionIconHeight = 16.0f;
 // CardView 原始设计尺寸为 500x700，按 0.50 缩放后为 250x350，
 // 3 张候选牌加 58px 间距总宽 866px，在 1280x720 画布下居中舒展。
 constexpr float kCardViewScale = 0.50f;
@@ -127,23 +131,60 @@ cocos2d::Sprite* CreateRelicAtlasIcon(RelicId relic_id) {
       texture, cocos2d::Rect(x, y, 48.0f, 48.0f));
 }
 
-// 首版药水名称与效果展示兜底表（待成员二合入 Cards/PotionFactory.h 后直接替换为工厂查询）。
-struct PotionMeta {
-  const char* name;
-  const char* description;
+// 从公共药水图集（行 0 可用 / 行 1 置灰，单格 14x16 像素）裁剪药水图标，缺失时返回 nullptr。
+cocos2d::Sprite* CreatePotionAtlasIcon(PotionId potion_id, bool dimmed,
+                                       float pixel_scale) {
+  if (potion_id < 1 || !potion_factory::Exists(potion_id)) {
+    return nullptr;
+  }
+  if (!cocos2d::FileUtils::getInstance()->isFileExist(kPotionAtlasPath)) {
+    return nullptr;
+  }
+  auto* texture =
+      cocos2d::Director::getInstance()->getTextureCache()->addImage(
+          kPotionAtlasPath);
+  if (texture == nullptr) {
+    return nullptr;
+  }
+  const int required_width =
+      potion_id * static_cast<int>(kPotionIconWidth);
+  const int required_height =
+      (dimmed ? 2 : 1) * static_cast<int>(kPotionIconHeight);
+  if (texture->getPixelsWide() < required_width ||
+      texture->getPixelsHigh() < required_height) {
+    return nullptr;
+  }
+  texture->setAliasTexParameters();
+  const float scale_factor =
+      cocos2d::Director::getInstance()->getContentScaleFactor();
+  const float inv_scale = scale_factor > 0.0f ? (1.0f / scale_factor) : 1.0f;
+  const cocos2d::Rect rect(
+      static_cast<float>(potion_id - 1) * kPotionIconWidth * inv_scale,
+      (dimmed ? kPotionIconHeight : 0.0f) * inv_scale,
+      kPotionIconWidth * inv_scale, kPotionIconHeight * inv_scale);
+  auto* sprite = cocos2d::Sprite::createWithTexture(texture, rect);
+  if (sprite != nullptr) {
+    sprite->setScale(pixel_scale * scale_factor);
+  }
+  return sprite;
+}
+
+struct PotionDisplayMeta {
+  std::string name;
+  std::string description;
 };
 
-PotionMeta DescribePotion(PotionId id) {
-  switch (id) {
-    case 1:
-      return {"钢铁药剂", "战斗中使用：获得 12 点护盾"};
-    case 2:
-      return {"剧毒药剂", "战斗中使用：对单体敌人施加 5 层中毒"};
-    case 3:
-      return {"能量药剂", "战斗中使用：本回合获得 2 点能量"};
-    default:
-      return {"空槽位", "尚未装备药水"};
+// 通过成员二 PotionFactory 目录查询药水名称与说明，无硬编码文案。
+PotionDisplayMeta DescribePotion(PotionId id) {
+  if (id == 0) {
+    return {"空槽位", "尚未装备药水"};
   }
+  for (const auto& info : potion_factory::AllSpecs()) {
+    if (info.id == id) {
+      return {info.name, info.description};
+    }
+  }
+  return {"未知药水", "无法识别的药水条目"};
 }
 
 }  // namespace
@@ -1096,6 +1137,7 @@ void RewardScene::BuildPotionRewardView(
     const float centerX = origin.x + visible_size.width * 0.5f;
     const float centerY = origin.y + visible_size.height * 0.5f;
     const Color4F accent(0.32f, 0.85f, 0.72f, 0.95f);
+    const Color4F gold(0.84f, 0.69f, 0.38f, 0.95f);
 
     auto panel = Node::create();
     panel->setPosition(Vec2(centerX, centerY));
@@ -1103,9 +1145,9 @@ void RewardScene::BuildPotionRewardView(
 
     auto frame = DrawNode::create();
     adventure_ui::DrawChamferedPanel(
-        frame, 420.0f, 275.0f, 18.0f,
+        frame, 420.0f, 282.0f, 18.0f,
         Color4F(0.03f, 0.07f, 0.11f, 0.92f), accent, true);
-    frame->drawSegment(Vec2(-360, 155), Vec2(360, 155), 0.9f, accent);
+    frame->drawSegment(Vec2(-360, 158), Vec2(360, 158), 0.9f, accent);
     panel->addChild(frame, 0);
 
     const auto offered = DescribePotion(data_.potion_offer);
@@ -1115,21 +1157,55 @@ void RewardScene::BuildPotionRewardView(
 
     auto title = ui_helper::CreateLabel(
         "精英药水战利品", 34, Color4B(140, 245, 215, 255));
-    title->setPosition(Vec2(0, 224));
+    title->setPosition(Vec2(0, 232));
     panel->addChild(title, 2);
 
     auto subtitle = ui_helper::CreateLabel(
         has_empty ? "选择任意空槽位收下药水，或放弃进入哨站补给"
                   : "药水槽已满：点击任一槽位确认替换，或放弃新药水",
         16, Color4B(205, 224, 236, 255));
-    subtitle->setPosition(Vec2(0, 182));
+    subtitle->setPosition(Vec2(0, 188));
     panel->addChild(subtitle, 2);
 
+    // 候选药水横幅（含图集图标底座与说明）
+    auto offerBanner = DrawNode::create();
+    offerBanner->drawSolidRect(
+        Vec2(-340, 82), Vec2(340, 144),
+        Color4F(0.05f, 0.12f, 0.18f, 0.92f));
+    offerBanner->drawRect(
+        Vec2(-340, 82), Vec2(340, 144), gold);
+    offerBanner->drawSolidCircle(
+        Vec2(-296, 113), 24, 0, 36,
+        Color4F(0.025f, 0.055f, 0.09f, 1.0f));
+    offerBanner->drawCircle(
+        Vec2(-296, 113), 24, 0, 36, false, gold);
+    panel->addChild(offerBanner, 1);
+
+    if (auto* offerIcon = CreatePotionAtlasIcon(data_.potion_offer, false, 2.2f))
+    {
+        offerIcon->setPosition(Vec2(-296, 113));
+        panel->addChild(offerIcon, 2);
+    }
+    else
+    {
+        auto fallback = ui_helper::CreateLabel(
+            "?", 24, Color4B(255, 224, 150, 255));
+        fallback->setPosition(Vec2(-296, 113));
+        panel->addChild(fallback, 2);
+    }
+
     auto offerName = ui_helper::CreateLabel(
-        std::string("获得候选：") + offered.name + "  —  " + offered.description,
+        "获得候选：" + offered.name,
         19, Color4B(255, 224, 150, 255));
-    offerName->setPosition(Vec2(0, 118));
+    offerName->setAnchorPoint(Vec2(0.0f, 0.5f));
+    offerName->setPosition(Vec2(-258, 125));
     panel->addChild(offerName, 2);
+
+    auto offerDesc = ui_helper::CreateLabel(
+        offered.description, 15, Color4B(212, 228, 238, 255));
+    offerDesc->setAnchorPoint(Vec2(0.0f, 0.5f));
+    offerDesc->setPosition(Vec2(-258, 99));
+    panel->addChild(offerDesc, 2);
 
     for (int slot = 0; slot < config::kPotionSlotCount; ++slot)
     {
@@ -1140,24 +1216,55 @@ void RewardScene::BuildPotionRewardView(
 
         auto cardDraw = DrawNode::create();
         cardDraw->drawSolidRect(
-            Vec2(x - 108, -118), Vec2(x + 108, 66),
+            Vec2(x - 108, -158), Vec2(x + 108, 66),
             Color4F(0.06f, 0.11f, 0.17f, 0.95f));
         cardDraw->drawRect(
-            Vec2(x - 108, -118), Vec2(x + 108, 66),
+            Vec2(x - 108, -158), Vec2(x + 108, 66),
             can_pick ? accent : Color4F(0.40f, 0.45f, 0.52f, 0.70f));
+        cardDraw->drawSolidCircle(
+            Vec2(x, -2), 24, 0, 36,
+            Color4F(0.03f, 0.06f, 0.10f, 1.0f));
+        cardDraw->drawCircle(
+            Vec2(x, -2), 24, 0, 36, false,
+            existing == 0 ? Color4F(0.35f, 0.55f, 0.62f, 0.85f)
+                          : (can_pick ? gold : Color4F(0.45f, 0.50f, 0.56f, 0.80f)));
+        if (existing == 0)
+        {
+            const Vec2 diamond[] = {
+                Vec2(x, 4), Vec2(x + 6, -2), Vec2(x, -8), Vec2(x - 6, -2)
+            };
+            cardDraw->drawPoly(
+                diamond, 4, true, Color4F(0.55f, 0.80f, 0.78f, 0.90f));
+        }
         panel->addChild(cardDraw, 1);
+
+        if (existing != 0)
+        {
+            if (auto* slotIcon = CreatePotionAtlasIcon(existing, !can_pick, 2.2f))
+            {
+                slotIcon->setPosition(Vec2(x, -2));
+                panel->addChild(slotIcon, 2);
+            }
+            else
+            {
+                auto fallback = ui_helper::CreateLabel(
+                    "药", 20, Color4B(255, 214, 140, 255));
+                fallback->setPosition(Vec2(x, -2));
+                panel->addChild(fallback, 2);
+            }
+        }
 
         auto slotTitle = ui_helper::CreateLabel(
             "槽位 " + std::to_string(slot + 1) + " · " + existing_meta.name,
-            17, existing == 0 ? Color4B(145, 240, 200, 255)
-                              : Color4B(255, 214, 140, 255));
-        slotTitle->setPosition(Vec2(x, 34));
+            16.5f, existing == 0 ? Color4B(145, 240, 200, 255)
+                                 : Color4B(255, 214, 140, 255));
+        slotTitle->setPosition(Vec2(x, 42));
         panel->addChild(slotTitle, 2);
 
         auto slotDesc = ui_helper::CreateLabel(
             existing_meta.description, 13.5f, Color4B(205, 220, 232, 255));
-        slotDesc->setDimensions(196, 62);
-        slotDesc->setPosition(Vec2(x, -16));
+        slotDesc->setDimensions(194, 48);
+        slotDesc->setPosition(Vec2(x, -60));
         panel->addChild(slotDesc, 2);
 
         const std::string btn_label =
@@ -1175,7 +1282,7 @@ void RewardScene::BuildPotionRewardView(
                     ui_helper::ShowConfirmDialog(
                         this,
                         "确认替换药水",
-                        std::string("确定用「") + offered.name + "」替换槽位 " +
+                        "确定用「" + offered.name + "」替换槽位 " +
                             std::to_string(slot + 1) + " 中的「" +
                             existing_meta.name + "」吗？",
                         [this, slot]() {
@@ -1197,7 +1304,7 @@ void RewardScene::BuildPotionRewardView(
         {
             btn->setOpacity(145);
         }
-        btn->setPosition(Vec2(x, -82));
+        btn->setPosition(Vec2(x, -122));
         panel->addChild(btn, 3);
     }
 
@@ -1208,6 +1315,6 @@ void RewardScene::BuildPotionRewardView(
                 callbacks_.on_skip_potion();
             }
         });
-    skipBtn->setPosition(Vec2(0, -210));
+    skipBtn->setPosition(Vec2(0, -216));
     panel->addChild(skipBtn, 3);
 }

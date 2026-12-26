@@ -25,6 +25,7 @@ struct EventSnapshot {
   RelicId offered_relic_id = 0;
   CardId offered_card_id = 0;
   CardId target_basic_card_id = 0;
+  PotionId offered_potion_id = 0;
 };
 
 struct EventResolution {

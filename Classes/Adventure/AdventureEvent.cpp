@@ -5,6 +5,7 @@
 
 #include "Adventure/RewardManager.h"
 #include "Cards/CardFactory.h"
+#include "Cards/PotionFactory.h"
 #include "Cards/Relic.h"
 
 namespace {
@@ -49,6 +50,23 @@ std::string SafeRelicName(RelicId id) {
   }
 }
 
+int FindEmptyPotionSlot(const PotionSlots& potions) {
+  for (int i = 0; i < config::kPotionSlotCount; ++i) {
+    if (potions[static_cast<std::size_t>(i)] == 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+std::string SafePotionName(PotionId id) {
+  if (!potion_factory::Exists(id)) {
+    return "未知药水";
+  }
+  const auto potion = potion_factory::Create(id);
+  return potion ? potion->Info().name : "未知药水";
+}
+
 }  // namespace
 
 EventSnapshot ShipwreckEvent::BuildSnapshot(unsigned event_seed,
@@ -79,10 +97,28 @@ EventSnapshot ShipwreckEvent::BuildSnapshot(unsigned event_seed,
     }
   }
 
-  // 药水系统上线后仅需替换此选项的发放逻辑。
+  // 复用 RewardManager 药水掉落池确定性锁存 1 瓶药水；有空槽则赠送药水，满槽安全降级为回血。
+  const PotionId candidate_potion =
+      reward_manager::GetPotionOffer(event_seed, kId);
+  if (potion_factory::Exists(candidate_potion)) {
+    snap.offered_potion_id = candidate_potion;
+  }
+  const bool can_gain_potion =
+      (snap.offered_potion_id > 0) && (FindEmptyPotionSlot(hero.potions) >= 0);
+
+  EventOptionSnapshot opt_supply;
+  if (can_gain_potion) {
+    opt_supply.title = "搜寻沉船药箱";
+    opt_supply.detail =
+        "获得「" + SafePotionName(snap.offered_potion_id) + "」（放入空槽位）";
+  } else {
+    opt_supply.title = "搜寻干燥补给";
+    opt_supply.detail = "药水槽已满，安全回复 6 点生命（不超过上限）";
+  }
+
   snap.options = {
       opt_loot,
-      {"搜寻干燥补给", "安全回复 6 点生命（不超过生命上限）", true, ""},
+      opt_supply,
       {"保持警惕离开", "不冒任何风险，直接返回航线地图", true, ""},
   };
   return snap;
@@ -112,12 +148,24 @@ EventResolution ShipwreckEvent::ResolveOption(std::size_t option_index,
             0};
   }
   if (option_index == 1) {
+    const int empty_slot = FindEmptyPotionSlot(hero.potions);
+    if (empty_slot >= 0 && locked.offered_potion_id > 0 &&
+        potion_factory::Exists(locked.offered_potion_id)) {
+      hero.potions[static_cast<std::size_t>(empty_slot)] =
+          locked.offered_potion_id;
+      return {true,
+              "在沉船药箱中获得「" +
+                  SafePotionName(locked.offered_potion_id) +
+                  "」（已放入槽位 " + std::to_string(empty_slot + 1) + "）",
+              0};
+    }
     const int healed = std::max(0, std::min(kSafeHeal, max_hp - hero.hp));
     hero.hp += healed;
     return {true,
             healed > 0
-                ? ("搜寻到干粮与绷带，回复 " + std::to_string(healed) + " 点生命")
-                : "生命已满，整顿补给后继续沿航线出发",
+                ? ("药水槽已满，改取干粮与绷带回复 " +
+                   std::to_string(healed) + " 点生命")
+                : "药水槽与生命均已满，整顿补给后继续沿航线出发",
             0};
   }
   return {true, "你绕开沉船残骸，继续沿航线前进", 0};
