@@ -14,13 +14,17 @@
 
 namespace {
 
+// 简易断言宏：条件不满足时抛出包含行号与表达式的异常，便于定位失败用例
 #define CHECK(condition) \
     do { if (!(condition)) throw std::runtime_error( \
         std::string("line ") + std::to_string(__LINE__) + ": " #condition); } while (false)
 
+// 记录战斗效果调用的事件类型与四元组（效果类型、目标、数值、来源）。
 enum class Effect { Hit, HitEnemies, HitPlayers, Block, Poison, Consume, Draw, Energy };
 using Event = std::tuple<Effect, EntityId, int, EntityId>;
 
+// IBattleEffects 的轻量测试替身（Mock）。
+// 仅记录效果请求序列以及中毒/护盾/生命等少量必要状态，不依赖完整战斗引擎。
 class MockBattleEffects final : public IBattleEffects {
 public:
     std::vector<Event> events;
@@ -28,7 +32,7 @@ public:
 
     void DealDamage(EntityId target, int amount, EntityId source) override {
         events.emplace_back(Effect::Hit, target, amount, source);
-        // Only tests that set HP opt into simulating a lethal hit.
+        // 仅在用例显式设置了目标血量时才模拟扣血与致死判定
         if (hp.count(target)) hp[target] -= amount;
     }
     void DealDamageAllEnemies(int amount, EntityId source) override {
@@ -67,6 +71,7 @@ public:
     }
 };
 
+// 验证测试替身的基础护盾、施毒与消毒状态更新。
 void TestEffects() {
     MockBattleEffects fx;
     IBattleEffects& effects = fx;
@@ -87,6 +92,7 @@ void CheckInvalid(F create) {
     throw std::runtime_error("expected invalid_argument");
 }
 
+// 验证基础攻击牌的克隆独立性、标签判定与非法 ID 异常处理。
 void TestAttacks() {
     for (int id : {1, 2}) {
         const auto card = card_factory::Create(id);
@@ -102,6 +108,7 @@ void TestAttacks() {
     CheckInvalid([] { card_factory::Create(0); });
 }
 
+// 遍历校验卡牌工厂注册表中的所有卡牌配置、克隆副本及单卡结算行为。
 void TestRegistry() {
     using T = TargetType;
     using G = CardTag;
@@ -154,6 +161,7 @@ void TestRegistry() {
     CheckInvalid([] { card_factory::Create(11); });
 }
 
+// 覆盖不同中毒层数下“引爆”的消耗上限（至多 3 层）与伤害公式。
 void TestIgnite() {
     for (int layers : {0, 1, 2, 3, 4, 10}) {
         MockBattleEffects fx;
@@ -168,6 +176,7 @@ void TestIgnite() {
     }
 }
 
+// 验证铁壁战士与雾港毒术师的基础属性、初始牌组及出牌被动触发条件。
 void TestCharacters() {
     auto warrior = Character::Create(1);
     auto alchemist = Character::Create(2);
@@ -191,6 +200,7 @@ void TestCharacters() {
     CHECK(fx.events.size() == 4);
 }
 
+// 验证遗物工厂、RelicManager 去重与各遗物生命周期钩子（开场/回合重置/回合结束）。
 void TestRelics() {
     CHECK(Relic::MaxRelicId() == 4);
     for (int id = 1; id <= 4; ++id) {
@@ -226,6 +236,7 @@ void TestRelics() {
     }
 }
 
+// 验证遗物严格按获得顺序触发，以及淬毒吊坠对非单体攻击/无毒/已死目标的过滤。
 void TestRelicOrder() {
     const auto strike = card_factory::Create(1);
     for (bool flint_first : {false, true}) {
@@ -250,13 +261,14 @@ void TestRelicOrder() {
     CHECK(fx.events.empty());
 }
 
+// 综合联动测试：按“卡牌结算 -> 角色被动 -> 遗物钩子”顺序验证战士与毒术师的典型连招。
 void TestCombos() {
     MockBattleEffects fx;
     RelicManager warrior_relics, alchemist_relics;
     CHECK(warrior_relics.Add(4) && alchemist_relics.Add(3));
     auto warrior = Character::Create(1);
     auto alchemist = Character::Create(2);
-    // Exercise the three hooks in their documented order, without reimplementing BattleManager.
+    // 按约定顺序依次调用三层钩子，在不重复实现 BattleManager 的前提下验证联动规则
     auto play = [&](Character& role, RelicManager& relics, PlayerId owner, CardId id, EntityId target) {
         auto card = card_factory::Create(id);
         card->Resolve(fx, owner, target);

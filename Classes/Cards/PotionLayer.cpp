@@ -37,6 +37,7 @@ const PotionInfo* FindInfo(PotionId id) {
     return nullptr;
 }
 
+// 绘制带切角的深色底板与描边，用于药水栏背景、有药水槽位和悬停浮窗。
 void DrawPanel(DrawNode& node, float width, float height, Color4F fill, Color4F edge) {
     const Vec2 corners[] = {{3, 0}, {width - 3, 0}, {width, 3}, {width, height - 3},
                             {width - 3, height}, {3, height}, {0, height - 3}, {0, 3}};
@@ -44,6 +45,7 @@ void DrawPanel(DrawNode& node, float width, float height, Color4F fill, Color4F 
     node.drawPoly(corners, 8, true, edge);
 }
 
+// 绘制空药水槽的虚线外框与居中菱形占位标记。
 void DrawEmptySlot(DrawNode& node, Color4F edge) {
     node.drawSolidRect({0, 0}, {kSlotWidth, kSlotHeight}, Color(9, 23, 33));
     for (float x = 3; x < kSlotWidth - 3; x += 6) {
@@ -110,6 +112,7 @@ bool PotionLayer::init() {
     tooltip_action_->setName("potion.tip.action");
     addChild(tooltip_, 2);
 
+    // 绑定鼠标移动监听：实时更新悬停槽位并弹出/隐藏详情浮窗
     auto* mouse = EventListenerMouse::create();
     mouse->onMouseMove = [this](EventMouse* event) {
         const Vec2 world(event->getCursorX(), event->getCursorY());
@@ -117,6 +120,7 @@ bool PotionLayer::init() {
     };
     getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, this);
 
+    // 绑定单点触摸监听：吞噬落在浮窗或槽位上的点击，松手仍在原可用槽位时触发选中回调
     auto* touch = EventListenerTouchOneByOne::create();
     touch->setSwallowTouches(true);
     touch->onTouchBegan = [this](Touch* input, Event*) {

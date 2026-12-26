@@ -7,6 +7,7 @@
 
 namespace {
 
+// 角色 1：铁壁战士 —— 偏向防御与队友援护，具备防御牌额外加盾与回合护盾保留被动。
 class Bastion final : public Character {
 public:
     int Id() const override { return 1; }
@@ -20,11 +21,12 @@ public:
         return {1, 1, 1, 1, 2, 3, 4, 9, 7, 8};
     }
     void OnCardPlayed(IBattleEffects& fx, PlayerId owner, const Card& card, EntityId) override {
-        // Even when Aegis Link protects an ally, the passive belongs to its caster.
+        // 即使“援护”选择为队友加盾，战士自身的防御被动依然加在施法者本人身上
         if (card.HasTag(CardTag::Defense)) fx.GainBlock(owner, 1);
     }
 };
 
+// 角色 2：雾港毒术师 —— 围绕施毒叠加与“引爆”爆发输出。
 class Alchemist final : public Character {
 public:
     int Id() const override { return 2; }

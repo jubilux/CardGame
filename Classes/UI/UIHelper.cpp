@@ -55,8 +55,9 @@ struct ToastPalette {
 const ToastPalette kToastNormal{{33, 59, 69}, {115, 203, 187}, {224, 238, 229, 255}};
 const ToastPalette kToastError{{61, 37, 46}, {219, 128, 108}, {244, 214, 199, 255}};
 
+// Toast 微粒预设参数（inset 为负值时表示距右侧边缘的距离）。
 struct ToastMote {
-    float inset;  // A negative inset is measured from the right edge.
+    float inset;
     float height_fraction;
     float horizontal_drift;
     float rise;
@@ -107,6 +108,7 @@ bool HasVisibleDialog(const Node* host) {
     return found;
 }
 
+// 悬浮轻提示节点（支持自动换行、重复消息复用延长停留、错误抖动与三阶段微粒动效）。
 class Toast final : public Node {
     enum class MotePhase { Entry, Hold, Exit };
 
@@ -176,7 +178,7 @@ public:
                 hold -= 4 * kToastShakeStep;
             }
         } else if (getOpacity() < 255 || !getPosition().equals(center)) {
-            // A repeat while fading restores the existing node from its current pose.
+            // 在淡出过程中收到重复提示时，从当前透明度与位置平滑恢复到居中显示
             actions.pushBack(Spawn::createWithTwoActions(
                 FadeTo::create(0.12f, 255), MoveTo::create(0.12f, center)));
         }
@@ -244,7 +246,7 @@ private:
             layer->addChild(core);
 
             if (holding) {
-                // Only these fixed sprites drift in place. Refresh extends their existing motion.
+                // 停留阶段仅让这几颗固定微粒在原地缓慢浮动，重复刷新时直接延续既有动画
                 const float half_cycle = 0.76f + 0.16f * index;
                 const Vec2 rise(inward, mote.rise);
                 auto* upward = Spawn::createWithTwoActions(EaseSineInOut::create(MoveBy::create(half_cycle, rise)),
@@ -268,7 +270,7 @@ private:
             }
         }
         if (layer->getChildrenCount() == 0) return;
-        // Keep the particles in panel space and below the label. Removal also cancels their actions.
+        // 将微粒挂在面板坐标系下且置于文字之下，移除面板时动作也会自动停止
         layer->setCameraMask(getCameraMask());
         addChild(layer, 2, group_name);
         if (!holding) layer->runAction(Sequence::create(DelayTime::create(lifetime), RemoveSelf::create(), nullptr));
@@ -328,6 +330,7 @@ const Color3B kTitleColors[] = {
     {237, 197, 138}, {255, 225, 168}, {222, 183, 125}, {153, 149, 140},
 };
 
+// 黄铜风格九宫格通用按钮，补齐桌面端鼠标悬停态、模态弹窗遮挡检测与防穿透点击。
 class BrassButton final : public ui::Button {
 public:
     static BrassButton* Create(const std::string& title, const Size& size,
@@ -354,7 +357,7 @@ public:
         button->setTitleText(title);
         button->ApplyFace(ButtonFace::Normal);
         button->addClickEventListener([callback = std::move(on_click)](Ref* sender) {
-            // A widget can change state after it has claimed a touch.
+            // 控件在捕获触摸后可能被禁用或遮挡，触发回调前需再次校验交互状态
             auto* button = static_cast<BrassButton*>(sender);
             if (!button->CanInteract()) return;
             if (callback) callback();
@@ -387,7 +390,7 @@ protected:
             auto* texture = cache->addImage(path);
             if (!texture) {
                 CCLOGERROR("BrassButton: failed to load %s", path);
-                return true;  // Retain a usable native text button if resources are missing.
+                return true;  // 贴图缺失时退化为可用的纯文字按钮，保证交互不中断
             }
             texture->setAliasTexParameters();
         }
@@ -483,7 +486,7 @@ private:
             const bool hover = face == ButtonFace::Hover;
             hover_frame_->setVisible(hover);
             if (face == ButtonFace::Normal || hover) getRendererNormal()->setVisible(!hover);
-            // The requested size can match the source size, skipping onSizeChanged().
+            // 目标尺寸与原图一致时引擎不会触发 onSizeChanged()，需在此同步九宫格布局
             LayoutArtwork();
         }
         if (_titleRenderer) {
@@ -573,8 +576,7 @@ size_t ConfirmLineEnd(Label& meter, const std::u32string& text, float full_width
     }
     if (candidates.empty()) return std::max(size_t(1), widths.size() - 1);
 
-    // Prefer a sentence break within two balanced lines. Otherwise pick the
-    // most balanced permitted break, or a late sentence break in longer text.
+    // 两行以内优先选择平衡的句末断点；否则挑选最均衡的合法断点，长文本优先靠后句末断行
     if (full_width <= 2 * kConfirmBodyWidth + 1) {
         float best_difference = kConfirmBodyWidth;
         float sentence_difference = kConfirmBodyWidth;
@@ -640,7 +642,8 @@ bool AddConfirmFrame(Node* parent, const char* path, const Rect& center, const S
     return true;
 }
 
-// A scene-owned dialog can outlive the child that requested it.
+// 挂载在调用方节点上的回调守卫：弹窗归属场景，可能比发起弹窗的子节点存活更久，
+// 当调用方提前退出场景时自动清空回调，避免悬空指针访问。
 class ConfirmCallback final : public Node {
 public:
     CREATE_FUNC(ConfirmCallback);
@@ -657,6 +660,7 @@ public:
     }
 };
 
+// 全屏模态确认弹窗（拦截触摸、鼠标与键盘输入，自适应视口缩放并支持 Esc 取消）。
 class ConfirmDialog final : public LayerColor {
 public:
     CREATE_FUNC(ConfirmDialog);
@@ -802,7 +806,7 @@ private:
         };
         dispatcher->addEventListenerWithSceneGraphPriority(keyboard, this);
 
-        // Release touches that were already claimed by the covered controls.
+        // 主动取消底层控件此前已捕获但尚未抬起的触摸，防止状态残留
         auto* view = Director::getInstance()->getOpenGLView();
         if (!view) return;
         const auto held = view->getAllTouches();
@@ -892,6 +896,7 @@ struct VictoryTextures {
     }
 };
 
+// 战斗胜利三阶段粒子特效节点（聚能 -> 绽放 -> 余晖飘散，结束后自动销毁）。
 class VictoryEffect final : public Node {
 public:
     CREATE_FUNC(VictoryEffect);
@@ -1124,7 +1129,7 @@ void ShowConfirmDialog(Node* parent, const std::string& title,
 }
 
 void PlaySfx(const std::string& /*path*/) {
-    // Keep existing scene calls valid without looking up retired audio assets.
+    // 保留函数签名以兼容既有场景调用，不再加载已下线的音频素材
 }
 
 void SpawnVictoryParticles(Node* parent, const Vec2& pos) {

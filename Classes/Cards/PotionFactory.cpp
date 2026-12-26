@@ -11,6 +11,7 @@ const PotionInfo* FindInfo(PotionId id) {
     return nullptr;
 }
 
+// 按静态配置编号分派具体药水效果的统一实现类。
 class ConfiguredPotion final : public Potion {
 public:
     explicit ConfiguredPotion(const PotionInfo& info) : info_(info) {}
@@ -19,9 +20,9 @@ public:
 
     void Resolve(IBattleEffects& fx, PlayerId owner, EntityId target) const override {
         switch (info_.id) {
-            case 1: fx.GainBlock(owner, 12); break;
-            case 2: fx.ApplyPoison(target, 5); break;
-            case 3: fx.GainEnergy(owner, 2); break;
+            case 1: fx.GainBlock(owner, 12); break;     // 钢铁药剂
+            case 2: fx.ApplyPoison(target, 5); break;   // 剧毒药剂
+            case 3: fx.GainEnergy(owner, 2); break;     // 能量药剂
         }
     }
 

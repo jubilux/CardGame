@@ -8,6 +8,9 @@
 
 namespace {
 
+// ---- 具体卡牌效果派生类（通过参数化复用同类型机制） ----
+
+// 单体直接伤害牌（如打击、重击）。
 class DamageCard final : public Card {
 public:
     DamageCard(CardInfo info, int damage) : Card(std::move(info)), damage_(damage) {}
@@ -23,6 +26,7 @@ private:
     int damage_;
 };
 
+// 护盾牌（兼容仅自身加盾与援护队友/自身两种目标模式）。
 class BlockCard final : public Card {
 public:
     BlockCard(CardInfo info, int block)
@@ -39,6 +43,7 @@ private:
     int block_;
 };
 
+// 单体施毒牌（如毒针）。
 class PoisonCard final : public Card {
 public:
     PoisonCard(CardInfo info, int stacks)
@@ -55,12 +60,14 @@ private:
     int stacks_;
 };
 
+// 消耗中毒结算爆发伤害牌（如引爆）。
 class IgniteCard final : public Card {
 public:
     IgniteCard(CardInfo info, int limit, int base, int bonus)
         : Card(std::move(info)), limit_(limit), base_(base), bonus_(bonus) {}
 
     void Resolve(IBattleEffects& fx, PlayerId owner, EntityId target) const override {
+        // 先按上限结算可消耗的中毒层数，再按基础伤害 + 每层加成造成伤害
         const int consumed = std::min(fx.GetPoison(target), limit_);
         if (consumed > 0) fx.ConsumePoison(target, consumed);
         fx.DealDamage(target, base_ + bonus_ * consumed, owner);
@@ -75,6 +82,7 @@ private:
     int bonus_;
 };
 
+// 抽牌与可选回能牌（如洞察、整备）。
 class DrawCard final : public Card {
 public:
     DrawCard(CardInfo info, int draw, int energy)
@@ -93,6 +101,7 @@ private:
     int energy_;
 };
 
+// 全体敌人伤害牌（如疾风斩）。
 class AoeDamageCard final : public Card {
 public:
     AoeDamageCard(CardInfo info, int damage)
@@ -114,6 +123,7 @@ using Target = TargetType;
 using Tag = CardTag;
 using Prototypes = std::vector<std::unique_ptr<Card>>;
 
+// 构造全量卡牌原型表；新增同类牌只需在此追加原型条目。
 Prototypes BuildCards() {
     Prototypes cards;
     cards.push_back(std::make_unique<DamageCard>(CardInfo{
@@ -144,6 +154,7 @@ Prototypes BuildCards() {
     return cards;
 }
 
+// 惰性初始化的全局只读卡牌原型注册表。
 const Prototypes& Registry() {
     static const Prototypes cards = BuildCards();
     return cards;
