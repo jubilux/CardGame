@@ -23,11 +23,59 @@
 # THE SOFTWARE.
 # ****************************************************************************/
 
-cmake_minimum_required(VERSION 3.6)
+cmake_minimum_required(VERSION 3.16)
 
 set(APP_NAME CardGame)
 
 project(${APP_NAME})
+
+# Pure logic can be built and tested without the Cocos SDK or rendering libraries.
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+option(FOGHARBOR_BUILD_GAME "Build the Cocos2d-x graphical game" ON)
+include(CTest)
+add_library(fog_logic STATIC
+    Classes/Cards/Card.cpp Classes/Cards/CardFactory.cpp
+    Classes/Cards/PotionFactory.cpp
+    Classes/Cards/Character.cpp Classes/Cards/Relic.cpp Classes/Cards/RelicManager.cpp
+    Classes/Adventure/Enemy.cpp Classes/Adventure/EnemyFactory.cpp
+    Classes/Adventure/MapManager.cpp Classes/Adventure/RewardManager.cpp
+    Classes/Adventure/AdventureEvent.cpp Classes/Adventure/AdventureManager.cpp
+    Classes/Battle/DeckPile.cpp Classes/Battle/EffectResolver.cpp
+    Classes/Battle/TurnManager.cpp Classes/Battle/BattleLog.cpp Classes/Battle/BattleManager.cpp)
+target_include_directories(fog_logic PUBLIC Classes)
+target_compile_features(fog_logic PUBLIC cxx_std_17)
+add_library(fog_network STATIC
+    Classes/Network/NetworkMessage.cpp Classes/Network/NetworkManager.cpp
+    Classes/Network/RoomManager.cpp Classes/Network/NetworkBattleSync.cpp
+    Classes/Network/LanDiscovery.cpp)
+target_link_libraries(fog_network PUBLIC fog_logic)
+if(WIN32)
+    target_link_libraries(fog_network PUBLIC ws2_32)
+endif()
+if(MSVC)
+    target_compile_options(fog_logic PUBLIC /utf-8)
+    target_compile_options(fog_network PRIVATE /W4)
+endif()
+if(BUILD_TESTING)
+    foreach(test BattleTest CardTest AdventureTest NetworkTest)
+        add_executable(${test} Tests/${test}.cpp)
+        target_link_libraries(${test} PRIVATE fog_network)
+        # Existing tests use assert for calls as well as checks. Keep them active in Release.
+        if(MSVC)
+            target_compile_options(${test} PRIVATE /UNDEBUG)
+        else()
+            target_compile_options(${test} PRIVATE -UNDEBUG)
+        endif()
+        add_test(NAME ${test} COMMAND ${test})
+    endforeach()
+    set_tests_properties(NetworkTest PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+endif()
+if(NOT FOGHARBOR_BUILD_GAME)
+    return()
+endif()
+
 
 if(XCODE)
     if(NOT DEFINED CMAKE_XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET)
@@ -129,7 +177,14 @@ else()
     target_link_libraries(${APP_NAME} -Wl,--whole-archive cpp_android_spec -Wl,--no-whole-archive)
 endif()
 
-target_link_libraries(${APP_NAME} cocos2d)
+# Register UI implementations separately; no Cocos dependency reaches the logic tests.
+file(GLOB_RECURSE FOG_UI_SOURCES CONFIGURE_DEPENDS
+    Classes/Battle/*Scene.cpp Classes/Battle/*Layer.cpp Classes/Battle/*Panel.cpp
+    Classes/Cards/*Scene.cpp Classes/Cards/*Layer.cpp Classes/Cards/*View.cpp
+    Classes/Adventure/*Scene.cpp Classes/Adventure/*View.cpp Classes/UI/*.cpp)
+target_sources(${APP_NAME} PRIVATE ${FOG_UI_SOURCES})
+target_compile_features(${APP_NAME} PRIVATE cxx_std_17)
+target_link_libraries(${APP_NAME} cocos2d fog_network)
 target_include_directories(${APP_NAME}
         PRIVATE Classes
         PRIVATE ${COCOS2DX_ROOT_PATH}/cocos/audio/include/
@@ -155,5 +210,7 @@ endif()
 
 if(LINUX OR WINDOWS)
     cocos_get_resource_path(APP_RES_DIR ${APP_NAME})
-    cocos_copy_target_res(${APP_NAME} LINK_TO ${APP_RES_DIR} FOLDERS ${GAME_RES_FOLDER})
+    add_custom_command(TARGET ${APP_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/Resources" "$<TARGET_FILE_DIR:${APP_NAME}>/Resources")
 endif()

@@ -1,0 +1,99 @@
+name: Android APK
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          lfs: true
+
+      - name: Prepare Android project (runner only)
+        shell: bash
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("proj.android")
+          def edit(file, changes):
+              p = Path(file)
+              s = p.read_text(encoding="utf-8")
+              for old, new in changes:
+                  if old not in s:
+                      raise SystemExit(f"{p}: expected {old!r}; check upstream changes")
+                  s = s.replace(old, new)
+              p.write_text(s, encoding="utf-8")
+
+          edit(root/"build.gradle", [
+              ("gradle:3.1.0", "gradle:7.4.2"),
+              ("jcenter()", "mavenCentral()")])
+          edit(root/"gradle/wrapper/gradle-wrapper.properties", [
+              ("gradle-5.1.1-all.zip", "gradle-7.5.1-bin.zip")])
+          edit(root/"gradle.properties", [
+              ("PROP_COMPILE_SDK_VERSION=28", "PROP_COMPILE_SDK_VERSION=33"),
+              ("PROP_TARGET_SDK_VERSION=28", "PROP_TARGET_SDK_VERSION=33"),
+              ("PROP_MIN_SDK_VERSION=16", "PROP_MIN_SDK_VERSION=24"),
+              ("PROP_APP_ABI=armeabi-v7a", "PROP_APP_ABI=arm64-v8a")])
+          edit(root/"app/AndroidManifest.xml", [
+              ('android:screenOrientation="landscape"', 'android:exported="true" android:screenOrientation="landscape"')])
+          # Resources is already an assets source. Remove obsolete variant copy task.
+          p = root/"app/build.gradle"
+          s = p.read_text()
+          start = s.index("android.applicationVariants.all")
+          end = s.index("dependencies {", start)
+          p.write_text(s[:start] + s[end:])
+          edit(p, [
+              ("import org.gradle.internal.os.OperatingSystem", ""),
+              ("android {", 'android {\n    ndkVersion "23.2.8568313"'),
+              ('path "../../CMakeLists.txt"', 'path "../../CMakeLists.txt"\n            version "3.22.1"'),
+              ('"-DCMAKE_FIND_ROOT_PATH="', '"-DBUILD_TESTING=OFF", "-DFOGHARBOR_BUILD_GAME=ON"'),
+              ("abiFilters = []", ""),
+              ("abiFilters.addAll(PROP_APP_ABI.split(':').collect{it as String})", "abiFilters 'arm64-v8a'"),
+              ("renderscriptDebuggable true", "")])
+          edit("Classes/AppDelegate.cpp", [("ResolutionPolicy::NO_BORDER", "ResolutionPolicy::SHOW_ALL")])
+          PY
+
+      - name: Install SDK and NDK
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > proj.android/local.properties
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-33" "build-tools;30.0.3" "build-tools;33.0.2" \
+            "ndk;23.2.8568313" "cmake;3.22.1"
+
+      - name: Assemble debug APK
+        working-directory: proj.android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
+            --no-daemon --max-workers=2 --stacktrace --console=plain \
+            "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" :CardGame:assembleDebug
+
+      - name: Verify APK signature, engine and resources
+        run: |
+          set -eu
+          files=(proj.android/app/build/outputs/apk/debug/*.apk)
+          test "${#files[@]}" -eq 1
+          cp "${files[0]}" CardGame.apk
+          "$ANDROID_HOME/build-tools/33.0.2/apksigner" verify --verbose CardGame.apk
+          unzip -Z1 CardGame.apk > apk-content.txt
+          grep -Fx 'lib/arm64-v8a/libMyGame.so' apk-content.txt
+          grep -Fx 'assets/res/backgrounds/harbor.png' apk-content.txt
+          grep -Fx 'assets/ui/character-select/bastion.png' apk-content.txt
+          grep -Fx 'assets/ui/character-select/alchemist.png' apk-content.txt
+          sha256sum CardGame.apk
+
+      - name: Downloadable APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: CardGame.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
