@@ -7,6 +7,7 @@
 
 namespace {
 
+// 遗物 1：开场护符 —— 战斗首轮开场提供固定护盾。
 class HarborCharm final : public Relic {
 public:
     RelicId Id() const override { return 1; }
@@ -17,6 +18,7 @@ public:
     }
 };
 
+// 遗物 2：引火石 —— 记录本回合是否已触发，每回合首张出牌后回复 1 点能量。
 class KindleFlint final : public Relic {
 public:
     RelicId Id() const override { return 2; }
@@ -34,6 +36,7 @@ private:
     bool used_ = false;
 };
 
+// 遗物 3：淬毒吊坠 —— 单体攻击牌结算后，对仍存活且带毒的目标追加中毒与伤害。
 class VenomPendant final : public Relic {
 public:
     RelicId Id() const override { return 3; }
@@ -44,7 +47,7 @@ public:
     void OnCardPlayed(IBattleEffects& fx, PlayerId owner,
                       const Card& card, EntityId target) override {
         const auto& info = card.Info();
-        // Check poison after Ignite has consumed its stacks.
+        // 在卡牌结算之后判定中毒层数（例如“引爆”消耗完中毒或直接击杀后不再追加）
         if (info.type != CardType::Attack || info.target != TargetType::SingleEnemy ||
             !fx.IsAlive(target) || fx.GetPoison(target) <= 0) return;
         fx.ApplyPoison(target, 1);
@@ -52,6 +55,7 @@ public:
     }
 };
 
+// 遗物 4：守夜徽章 —— 回合结束叠加护盾，并在达标后触发额外护盾奖励。
 class WatchBadge final : public Relic {
 public:
     RelicId Id() const override { return 4; }

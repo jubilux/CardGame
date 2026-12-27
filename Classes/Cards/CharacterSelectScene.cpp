@@ -21,6 +21,7 @@ const char* pictures[] = {"ui/character-select/bastion.png", "ui/character-selec
 const Vec2 origins[] = {{891,188}, {751,512}};
 constexpr float cardScale = .326f;
 
+// 创建并挂载带阴影与像素对齐校正的中文标签。
 Label* Text(Node* parent, const std::string& value, Vec2 pos, float size,
             Color3B color = ivory, bool left = false, bool bold = false) {
     const char* font = bold ? "fonts/SourceHanSerifSC-SemiBold.otf"
@@ -30,7 +31,7 @@ Label* Text(Node* parent, const std::string& value, Vec2 pos, float size,
     if (!label) label = ui_helper::CreateLabel(value, size, Color4B::WHITE);
     label->setColor(color);
     label->setAnchorPoint({left ? 0.f : .5f,.5f});
-    // Align the glyph atlas to whole design pixels, even for odd line heights.
+    // 奇数行高时补半个像素，确保字形图集对齐整设计像素，减少边缘发虚
     pos.y += std::fmod(label->getContentSize().height,2.f)*.5f;
     label->setPosition(pos);
     label->enableShadow({0,0,0,175},{0,-2});
@@ -44,7 +45,7 @@ DrawNode* Ink(Node* parent) {
     return node;
 }
 
-// Local coordinates are centered on the control.
+// 绘制以控件中心为原点的八边形切角底板。
 void Plate(DrawNode* ink, float x, float y, float cut, Color3B fill) {
     Vec2 corners[] = {{-x+cut,-y},{x-cut,-y},{x,-y+cut},{x,y-cut},
                       {x-cut,y},{-x+cut,y},{-x,y-cut},{-x,-y+cut}};
@@ -79,7 +80,8 @@ void Light(Sprite* sprite, Vec2 pos, float alpha) {
     sprite->setOpacity(static_cast<GLubyte>(255*std::clamp(alpha,0.f,1.f)));
 }
 
-// All sprites are allocated once. Both paintings share the harbor lights.
+// 港口背景氛围光效控制器（雾气、微尘、灯火以及切换角色时的闪光与火花）。
+// 所有精灵仅在初始化时一次性分配，两个职业立绘共用同一套灯光节点。
 struct Harbor {
     Sprite *lamp, *potion, *veil, *flare, *ray, *cross, *core;
     std::array<Sprite*,7> mist;
@@ -124,7 +126,7 @@ struct Harbor {
         }
 
         if (wasIdle) return;
-        // A sharp highlight precedes the portrait, then dissolves into drifting sparks.
+        // 切换职业时先触发一道聚焦高光，随后消散为漂浮火花
         const Vec2 p = origins[role];
         const float pulse = (phase-.145f)/.072f;
         const float flash = expf(-pulse*pulse);
@@ -147,6 +149,7 @@ struct Harbor {
     }
 };
 
+// CharacterSelectScene 的内部具体实现类，负责立绘切换、初始卡组弹窗及键鼠交互。
 class Selection final : public CharacterSelectScene {
 public:
     bool Build(GameSession* session);
@@ -155,7 +158,7 @@ public:
 private:
     enum Action { None, Back, Deck, Warrior, Alchemist, Start, Close };
     struct Control { Node* node; Rect bounds; };
-    GameSession* session_ = nullptr; // The session owns navigation and outlives this scene.
+    GameSession* session_ = nullptr; // 会话由外部持有并负责场景跳转，生命周期长于本场景
     std::array<Control,Start+1> controls{};
     std::array<std::unique_ptr<Character>,2> heroes;
     Node* profiles[2]{};
@@ -288,7 +291,7 @@ bool Selection::Build(GameSession* session) {
     Plate(panel,116,27,9,{23,21,20});
     Plate(panel,113,24,8,{132,104,67});
     Plate(panel,112,23,7,{43,36,29});
-    // Optical centering: the arrow follows the title, shifted left by 6 px.
+    // 视觉居中微调：右侧跟随箭头，标题向左偏移 6 像素
     Text(go,"启程",{-6,0},27,gold)->setAdditionalKerning(3);
     Chevron(go,45,1,gold);
     Bind();
@@ -312,6 +315,7 @@ void Selection::Select(int index) {
     Feedback();
 }
 
+// 弹出模态窗口预览当前选中职业的初始卡组（按相同卡牌合并计数展示）。
 void Selection::ShowDeck() {
     const auto& hero = heroes[selected];
     auto deck = hero->StarterDeck();
@@ -411,7 +415,7 @@ void Selection::Bind() {
     auto* touch = EventListenerTouchOneByOne::create();
     touch->setSwallowTouches(true);
     touch->onTouchBegan = [this](Touch* t,Event*) {
-        if (modal) return true; // The common close button receives touches first.
+        if (modal) return true; // 弹窗开启时吞噬底层触摸，公共“关闭”按钮优先级更高会先响应
         if (leaving || press!=None) return false;
         press = Hit(t->getLocation());
         Feedback();

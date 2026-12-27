@@ -8,6 +8,7 @@ constexpr float kStep = 56;
 constexpr float kWidth = 324;
 constexpr char kFont[] = "fonts/SourceHanSerifSC-Regular.otf";
 
+// 为指定遗物构建悬浮说明面板，并对描述中的数字字符做高亮着色。
 Node* MakeTip(RelicId id) {
     auto relic = Relic::Create(id);
     auto* title = Label::createWithTTF(relic->Name(), kFont, 18);
@@ -55,6 +56,7 @@ Node* MakeTip(RelicId id) {
 }
 
 void RelicLayer::Refresh(const std::vector<RelicId>& relic_ids) {
+    // 遗物列表未变化时直接跳过，避免无意义的节点销毁与重建
     if (displayed_ == relic_ids) return;
     displayed_ = relic_ids;
     removeAllChildren();

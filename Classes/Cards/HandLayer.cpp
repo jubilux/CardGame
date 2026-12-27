@@ -182,13 +182,16 @@ constexpr int kSlide = 721;
 constexpr int kDraw = 722;
 constexpr float kFlight = .22f, kStagger = .07f, kHold = .35f, kReturn = .24f;
 
+// 判断卡牌是否属于指向性目标类型（拖拽时卡牌悬停原位，由场景绘制瞄准箭头）。
 bool Aimed(TargetType target) {
     return target == TargetType::SingleEnemy || target == TargetType::AllyOrSelf;
 }
+// 沿节点树向上检查当前节点及其祖先是否全部可见。
 bool Visible(const Node* n) {
     for (; n; n = n->getParent()) if (!n->isVisible()) return false;
     return true;
 }
+// 根据手牌张数线性插值计算静止状态下的单牌高度（张数越多越紧凑）。
 float RestingHeight(int count) {
     if (count <= 1) return kMaximumHandHeight;
     return std::max(kMinimumHandHeight,

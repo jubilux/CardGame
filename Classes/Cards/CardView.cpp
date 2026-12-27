@@ -14,6 +14,7 @@ const Vec2 kCenter(250, 350);
 const Color3B kInk(248, 232, 200);
 constexpr float kTextWidth = 410;
 
+// 将卡牌机制标签映射为牌面铭牌显示的中文简称。
 const char* TagName(CardTag tag) {
     switch (tag) {
     case CardTag::Basic: return "基础";
@@ -104,6 +105,7 @@ bool AddFrame(Node* body) {
     return true;
 }
 
+// 构建卡牌中部类型与标签铭牌（按文案宽度九宫格自适应伸缩）。
 bool AddPlate(Node* body, const CardInfo& info) {
     const bool attack = info.type == CardType::Attack;
     std::string title = attack ? "攻击" : info.type == CardType::Skill ? "技能" : "能力";
@@ -175,6 +177,7 @@ std::vector<std::u32string> Wrap(std::u32string text, Label* measure) {
     return lines;
 }
 
+// 构建牌面底部效果描述文本，并对描述中的数字字符使用金色高亮。
 bool Description(Node* body, const std::string& text) {
     std::u32string chars;
     if (!StringUtils::UTF8ToUTF32(text, chars)) return false;
@@ -226,6 +229,7 @@ Texture2D* RimTexture() {
     return cache->addImage(&image, key);
 }
 
+// 根据当前卡牌是否可打出，切换插画灰化遮罩与卡框/费用宝石的明暗着色。
 void Shade(Node* body, bool playable) {
     auto* art = static_cast<Sprite*>(body->getChildByName("art"));
     auto* gray = art->getChildByName("gray");
