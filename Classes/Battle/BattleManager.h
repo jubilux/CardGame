@@ -112,27 +112,7 @@ public:
     // 查询指定玩家的牌堆内容
     // 使用 optional 区分查询失败与牌堆为空两种情况
     std::optional<std::vector<CardId>> GetPileCards(
-        PlayerId id, PileType type) const
-    {
-        // 仅允许单机模式下当前存活的行动玩家查看牌堆
-        if (gear_.size() != 1 ||
-            !CheckActor(id).IsOk() ||
-            !IsAlive(id))
-        {
-            return std::nullopt;
-        }
-
-        const auto& gear = gear_.front();
-
-        // 返回用于界面展示的卡牌编号列表
-        if (type == PileType::Draw)
-            return gear.deck.GetDisplayCards();
-
-        if (type == PileType::Discard)
-            return gear.discard.GetDisplayCards();
-
-        return std::nullopt;
-    }
+        PlayerId id, PileType type) const;
 
     // 判断当前战斗是否已经结束
     bool IsFinished() const;

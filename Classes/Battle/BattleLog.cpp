@@ -4,14 +4,18 @@
 // 添加战斗日志
 void BattleLog::Add(std::string event)
 {
-    // 日志数量达到上限时，删除最早的记录
-    if (events_.size() == config::kMaxLogLines)
+    // 先追加再淘汰旧记录，避免追加失败时丢失原有日志。
+    events_.push_back(std::move(event));
+    if (events_.size() > config::kMaxLogLines)
     {
         events_.erase(events_.begin());
     }
+}
 
-    // 使用移动语义将新日志添加至容器末尾，减少字符串复制
-    events_.push_back(std::move(event));
+BattleLog& BattleLog::operator<<(std::string event)
+{
+    Add(std::move(event));
+    return *this;
 }
 
 // 通过常量引用提供只读访问，避免复制整个日志容器

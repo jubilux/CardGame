@@ -21,6 +21,9 @@ public:
     // 添加新的战斗日志
     void Add(std::string event);
 
+    // 每个 << 写入一条独立日志，返回当前对象以支持连续写入。
+    BattleLog& operator<<(std::string event);
+
     // 通过常量引用返回日志列表，避免数据复制及外部修改
     const std::vector<std::string>& View() const;
 

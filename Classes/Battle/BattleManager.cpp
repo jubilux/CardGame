@@ -14,6 +14,14 @@ using std::to_string;
 
 namespace {
 
+    // 容器为只读时返回常量迭代器，允许修改时返回普通迭代器。
+    template <typename Container>
+    auto FindById(Container& entities, EntityId id) {
+        return std::find_if(entities.begin(), entities.end(),
+            [id](const auto& entity) { return entity.id == id; });
+    }
+
+
     EnemyTier ClassifyEnemyTier(int kind) {
         if (kind == BossEnemy::kKind) {
             return EnemyTier::Boss;
@@ -99,7 +107,7 @@ ActionResult BattleManager::StartBattle(const BattleSetup& setup) {
     }
 
     *this = std::move(next);
-    log_.Add("战斗开始");
+    log_ << "战斗开始";
     for (const auto& player : state_.players) {
         gear_[player.id - 1].relics.OnBattleStart(*this, player.id);
     }
@@ -148,7 +156,7 @@ void BattleManager::ApplyDifficultyToIntent(int enemy_kind,
 
 void BattleManager::BeginRound() {
     ++state_.round;
-    log_.Add("━━ 第 " + to_string(state_.round) + " 回合 ━━");
+    log_ << "━━ 第 " + to_string(state_.round) + " 回合 ━━";
 
     for (std::size_t i = 0; i < strategies_.size(); ++i) {
         auto& enemy = state_.enemies[i];
@@ -265,7 +273,7 @@ void BattleManager::EnemyTurn()
             enemy.intent.target_player_id,
             enemy.intent.value);
 
-        log_.Add(
+        log_ << (
             "E" +
             to_string(enemy.id) +
             " " +
@@ -276,7 +284,7 @@ void BattleManager::EnemyTurn()
             for (auto& ally : state_.enemies) {
                 if (ally.id == offering && ally.hp > 0 && ally.id != enemy.id) {
                     ally.hp = 0;
-                    log_.Add("E" + to_string(enemy.id) + " 献祭 E" + to_string(ally.id));
+                    log_ << "E" + to_string(enemy.id) + " 献祭 E" + to_string(ally.id);
                     EmitEvent(BattleEventType::EntityDeath, enemy.id, ally.id);
                     break;
                 }
@@ -411,7 +419,7 @@ ActionResult BattleManager::SubmitDiscardPotion(PlayerId id, int index, PotionId
     auto bottle = potion_factory::Create(expected);
     if (!bottle) return { ActionCode::InvalidState, "药水未注册" };
     state_.players[id - 1].potions[index] = 0;
-    log_.Add("丢弃了" + bottle->Info().name);
+    log_ << "丢弃了" + bottle->Info().name;
     return {};
 }
 
@@ -445,7 +453,7 @@ ActionResult BattleManager::SubmitUsePotion(const UsePotionCommand& cmd) {
     // 仅复用效果事件，不经过出牌、耗能和被动触发流程。
     potion->Resolve(*this, player.id, cmd.target_id);
     slot = 0;
-    log_.Add("使用了" + info.name);
+    log_ << "使用了" + info.name;
     for (std::size_t i = 0; i < strategies_.size(); ++i) RefreshIntent(i);
     CheckOutcome();
     return {};
@@ -570,14 +578,49 @@ BattleSnapshot BattleManager::GetSnapshot() const {
     return snapshot;
 }
 
+std::optional<std::vector<CardId>> BattleManager::GetPileCards(
+    PlayerId id, PileType type) const
+{
+    // 仅允许单机模式下当前存活的行动玩家查看牌堆
+    if (gear_.size() != 1 ||
+        !CheckActor(id).IsOk() ||
+        !IsAlive(id))
+    {
+        return std::nullopt;
+    }
+
+    const auto& gear = gear_.front();
+
+    // 通过基类指针调用虚函数，由实际牌堆决定展示顺序。
+    const CardPile* pile = nullptr;
+    switch (type)
+    {
+    case PileType::Draw:
+        pile = &gear.deck;
+        break;
+    case PileType::Discard:
+        pile = &gear.discard;
+        break;
+    default:
+        return std::nullopt;
+    }
+    return pile->GetDisplayCards();
+}
+
 const Vitals* BattleManager::FindVitals(EntityId id) const {
-    for (const auto& p : state_.players) if (p.id == id) return &p;
-    for (const auto& e : state_.enemies) if (e.id == id) return &e;
-    return nullptr;
+    auto player = FindById(state_.players, id);
+    if (player != state_.players.end()) return &*player;
+
+    auto enemy = FindById(state_.enemies, id);
+    return enemy == state_.enemies.end() ? nullptr : &*enemy;
 }
 
 Vitals* BattleManager::FindVitals(EntityId id) {
-    return const_cast<Vitals*>(std::as_const(*this).FindVitals(id));
+    auto player = FindById(state_.players, id);
+    if (player != state_.players.end()) return &*player;
+
+    auto enemy = FindById(state_.enemies, id);
+    return enemy == state_.enemies.end() ? nullptr : &*enemy;
 }
 
 bool BattleManager::IsAlive(EntityId id) const {
@@ -650,7 +693,7 @@ void BattleManager::DealDamage(
             id);
     }
 
-    log_.Add(
+    log_ << (
         to_string(source) +
         " attacks " +
         to_string(id) +
@@ -663,7 +706,7 @@ void BattleManager::DealDamage(
         source == state_.active_player_id && IsAlive(source)) {
         for (const auto& enemy : state_.enemies) {
             if (enemy.id == id && enemy.intent.reflect_damage > 0) {
-                log_.Add("镜甲反伤 " + to_string(enemy.intent.reflect_damage));
+                log_ << "镜甲反伤 " + to_string(enemy.intent.reflect_damage);
                 DealDamage(source, enemy.intent.reflect_damage, enemy.id);
                 break;
             }
@@ -856,29 +899,29 @@ void BattleManager::EmitEvent(
             }
             std::string line = name(source) + "使用了【" + card_name + "】";
             if (value > 0) line += "，消耗 " + to_string(value) + " 能量";
-            log_.Add(std::move(line));
+            log_ << std::move(line);
             break;
         }
         case BattleEventType::Damage:
-            log_.Add(name(target) + "受到 " + to_string(value) + " 点伤害");
+            log_ << name(target) + "受到 " + to_string(value) + " 点伤害";
             break;
         case BattleEventType::BlockAbsorbed:
-            log_.Add(name(target) + "抵挡了 " + to_string(value) + " 点伤害");
+            log_ << name(target) + "抵挡了 " + to_string(value) + " 点伤害";
             break;
         case BattleEventType::GainBlock:
-            log_.Add(name(target) + "获得 " + to_string(value) + " 点护盾");
+            log_ << name(target) + "获得 " + to_string(value) + " 点护盾";
             break;
         case BattleEventType::ApplyPoison:
-            log_.Add(name(target) + "增加 " + to_string(value) + " 层中毒");
+            log_ << name(target) + "增加 " + to_string(value) + " 层中毒";
             break;
         case BattleEventType::PoisonDamage:
-            log_.Add(name(target) + "因中毒失去 " + to_string(value) + " 点生命");
+            log_ << name(target) + "因中毒失去 " + to_string(value) + " 点生命";
             break;
         case BattleEventType::ConsumePoison:
-            log_.Add(name(target) + "消耗 " + to_string(value) + " 层中毒");
+            log_ << name(target) + "消耗 " + to_string(value) + " 层中毒";
             break;
         case BattleEventType::GainEnergy:
-            log_.Add(name(target) + "恢复 " + to_string(value) + " 点能量");
+            log_ << name(target) + "恢复 " + to_string(value) + " 点能量";
             break;
         case BattleEventType::EnemyAction:
             for (const auto& enemy : state_.enemies) {
@@ -894,33 +937,33 @@ void BattleManager::EmitEvent(
                 if (target > 0 && enemy.intent.type != IntentType::Defend &&
                     enemy.intent.type != IntentType::AoeAttack)
                     line += "，目标：" + name(target);
-                log_.Add(std::move(line));
+                log_ << std::move(line);
                 break;
             }
             break;
         case BattleEventType::EntityDeath: {
             const bool player = std::any_of(state_.players.begin(), state_.players.end(),
                 [target](const PlayerSnapshot& p) { return p.id == target; });
-            log_.Add(name(target) + (player ? "已阵亡" : "已被击败"));
+            log_ << name(target) + (player ? "已阵亡" : "已被击败");
             break;
         }
         case BattleEventType::BossEnrage:
-            log_.Add(name(target) + "进入狂暴状态！");
+            log_ << name(target) + "进入狂暴状态！";
             break;
         case BattleEventType::PlayerTurnStart:
-            log_.Add(name(source) + "的回合");
+            log_ << name(source) + "的回合";
             break;
         case BattleEventType::PlayerTurnEnd:
-            log_.Add(name(source) + "结束回合");
+            log_ << name(source) + "结束回合";
             break;
         case BattleEventType::EnemyTurnStart:
-            log_.Add("━━ 敌方回合 ━━");
+            log_ << "━━ 敌方回合 ━━";
             break;
         case BattleEventType::Victory:
-            log_.Add("战斗胜利！");
+            log_ << "战斗胜利！";
             break;
         case BattleEventType::Defeat:
-            log_.Add("战斗失败");
+            log_ << "战斗失败";
             break;
         case BattleEventType::DrawCard:
         case BattleEventType::DiscardCard:
@@ -964,3 +1007,4 @@ void BattleManager::TickPoisonWithEvent(
             id);
     }
 }
+
