@@ -4,7 +4,7 @@
 
 ![雾港尖塔主菜单](docs/screenshots/main-menu.webp)
 
-[快速开始](#快速开始) · [游戏模式](#游戏模式) · [战斗操作](#战斗操作) · [双人联机](#双人联机) · [Windows 构建](#windows-构建) · [Android 手机移植](#android-手机移植) · [核心测试](#核心测试) · [源码导航](#源码导航)
+[快速开始](#快速开始) · [游戏模式](#游戏模式) · [战斗操作](#战斗操作) · [双人联机](#双人联机) · [Windows 构建](#windows-构建) · [Android 手机移植](#android-手机移植) · [核心测试](#核心测试) · [项目结构](#项目结构) · [源码导航](#源码导航) · [课程知识点与 AI 使用说明](#课程知识点与-ai-使用说明)
 
 ## 快速开始
 
@@ -211,6 +211,40 @@ ctest -C Debug --output-on-failure
 
 运行网络测试前请关闭占用上述端口的游戏实例。本机回环测试不能替代两台设备的局域网实测。
 
+## 项目结构
+
+```text
+CardGame/
+├── Classes/                     游戏源码
+│   ├── AppDelegate.*            引擎初始化与屏幕适配
+│   ├── HelloWorldScene.*        主菜单、模式选择与场景切换
+│   ├── GameSession.h            开始冒险与返回菜单的回调
+│   ├── Common/                  公共类型、战斗快照与配置
+│   ├── Battle/                  战斗逻辑与战斗界面
+│   │   ├── BattleManager.*      出牌校验、效果结算与战斗状态管理
+│   │   ├── TurnManager.*        回合管理
+│   │   ├── DeckPile.*           抽牌堆、弃牌堆与手牌
+│   │   ├── IBattleEffects.h     战斗效果接口
+│   │   ├── EffectResolver.*     战斗效果计算
+│   │   ├── BattleScene.*        战斗场景、玩家操作与动画
+│   │   ├── BattleHUDLayer.*     状态栏、操作按钮与牌堆查看
+│   │   ├── BattleLog.*          战斗日志记录
+│   │   └── BattleLogPanel.*     战斗日志面板
+│   ├── Cards/                   卡牌、角色、遗物、药剂与手牌交互
+│   ├── Adventure/               地图、敌人、奇遇与战后奖励
+│   ├── Network/                 房间发现、消息传输与双人战斗同步
+│   └── UI/                      通用按钮、弹窗与操作提示
+├── Resources/                   游戏图片、音效与字体
+├── cocos2d/                     Cocos2d-x 引擎源码及依赖
+├── proj.win32/                  Windows 平台入口
+├── proj.android/                Android 工程与 Gradle 配置
+├── Tests/                       战斗、卡牌、冒险与联机测试
+├── docs/screenshots/            README 中的游戏截图
+├── .github/workflows/           GitHub Actions 构建流程
+├── CMakeLists.txt               编译目标与测试配置
+└── README.md                    项目说明
+```
+
 ## 源码导航
 
 | 目录 | 职责 |
@@ -225,3 +259,9 @@ ctest -C Debug --output-on-failure
 | [proj.android](proj.android) | Android 工程、应用清单与 Gradle 构建配置 |
 | [Android 工作流](.github/workflows/android.yml) | 手动构建、检查并上传 APK |
 | [Tests](Tests) | 战斗、卡牌、冒险和网络测试 |
+
+## 课程知识点与 AI 使用说明
+
+本项目综合运用了《程序设计范式》课程中的面向对象设计、封装、继承、多态、函数模板、STL 容器与算法、异常处理及现代 C++ 资源管理等知识，并在基础功能的基础上加入双人局域网合作、随机分支地图、固定种子复盘、药剂系统及 Android 平台移植等功能。
+
+项目开发过程中借助 AI 进行架构设计、代码调试、界面优化、Android 平台移植及项目文档整理。游戏背景、角色立绘、卡牌插画等美术资源由小组借助 AI 生成并整合。项目组成员负责功能设计、代码审查与修改、模块集成及测试验证，并对最终提交的项目内容负责。
