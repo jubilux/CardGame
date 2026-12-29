@@ -215,73 +215,73 @@ ctest -C Debug --output-on-failure
 
 ```text
 CardGame/
-├── Classes/                     游戏源码
-│   ├── AppDelegate.*            引擎初始化与屏幕适配
-│   ├── HelloWorldScene.*        主菜单、模式选择与场景切换
-│   ├── GameSession.h            开始冒险与返回菜单的回调
-│   ├── Common/                  公共类型、战斗快照与配置
-│   │   ├── GameTypes.h           通用编号、枚举、操作指令与返回结果
-│   │   ├── GameConfig.h          难度参数、联机端口与开局配置
-│   │   └── BattleSnapshot.h      玩家、敌人、手牌与战斗状态快照
-│   ├── Battle/                  战斗逻辑与战斗界面
-│   │   ├── BattleManager.*      出牌校验、效果结算与战斗状态管理
-│   │   ├── TurnManager.*        回合管理
-│   │   ├── DeckPile.*           抽牌堆、弃牌堆与手牌
-│   │   ├── IBattleEffects.h     战斗效果接口
-│   │   ├── EffectResolver.*     战斗效果计算
-│   │   ├── BattleScene.*        战斗场景、玩家操作与动画
-│   │   ├── BattleHUDLayer.*     状态栏、操作按钮与牌堆查看
-│   │   ├── BattleLog.*          战斗日志记录
-│   │   └── BattleLogPanel.*     战斗日志面板
-│   ├── Cards/                   卡牌、角色、遗物、药剂与手牌交互
-│   │   ├── Card.*                卡牌属性、标签与效果接口
-│   │   ├── CardFactory.*         卡牌注册、创建与具体效果
-│   │   ├── CardView.*            卡面、费用与可用状态显示
-│   │   ├── HandLayer.*           手牌排列、拖拽与出牌交互
-│   │   ├── Character.*           角色属性、初始牌组与被动效果
-│   │   ├── CharacterSelectScene.*角色选择与确认
-│   │   ├── Relic.*               遗物定义与触发效果
-│   │   ├── RelicManager.*        遗物管理与战斗事件响应
-│   │   ├── RelicLayer.*          遗物图标与效果说明
-│   │   ├── Potion.h              药剂属性与效果接口
-│   │   ├── PotionFactory.*       药剂创建与效果结算
-│   │   └── PotionLayer.*         药剂槽显示与选择
-│   ├── Adventure/               地图、敌人、奇遇与战后奖励
-│   │   ├── AdventureManager.*    冒险流程与跨战斗进度管理
-│   │   ├── AdventureSceneCommon.h冒险场景共用的界面工具
-│   │   ├── MapManager.*          地图生成、节点连接与路线校验
-│   │   ├── MapScene.*            地图展示与路线选择
-│   │   ├── AdventureEvent.*      奇遇生成、选项与结果结算
-│   │   ├── EventScene.*          奇遇内容展示与选项交互
-│   │   ├── Enemy.*               敌人行动策略与首领变招
-│   │   ├── EnemyFactory.*        敌人注册与创建
-│   │   ├── Intent.h              敌人行动意图定义
-│   │   ├── EnemyView.*           敌人立绘、血条与行动意图展示
-│   │   ├── RewardManager.*       战后选牌、药剂与营地奖励
-│   │   ├── RewardScene.*         奖励展示与选择
-│   │   └── ResultScene.*         冒险结果展示
-│   ├── Network/                 房间发现、消息传输与双人战斗同步
-│   │   ├── SocketPlatform.h      跨平台套接字接口适配
-│   │   ├── LanDiscovery.*        局域网房间广播与发现
-│   │   ├── NetworkManager.*      TCP 连接管理与数据收发
-│   │   ├── NetworkMessage.*      消息编解码与数据帧处理
-│   │   ├── RoomManager.*         房间成员、角色选择与准备状态
-│   │   └── NetworkBattleSync.*   联机操作提交与战斗状态同步
-│   └── UI/                      通用按钮、弹窗与操作提示
-│       └── UIHelper.*            通用按钮、提示、确认弹窗与音效
-├── Resources/                   游戏图片、音效与字体
-├── cocos2d/                     Cocos2d-x 引擎源码及依赖
-├── proj.win32/                  Windows 平台入口
-├── proj.android/                Android 工程与 Gradle 配置
-├── Tests/                       战斗、卡牌、冒险与联机测试
-│   ├── BattleTest.cpp            出牌校验、牌堆与回合结算测试
-│   ├── CardTest.cpp              卡牌、角色被动与遗物效果测试
-│   ├── AdventureTest.cpp         地图、奇遇、战后奖励与冒险流程测试
-│   └── NetworkTest.cpp           网络通信、房间管理与双端同步测试
+├── Classes/                          游戏源码
+│   ├── AppDelegate.*                 引擎初始化与屏幕适配
+│   ├── HelloWorldScene.*             主菜单、模式选择与场景切换
+│   ├── GameSession.h                 开始冒险与返回菜单的回调
+│   ├── Common/                       公共类型、战斗快照与配置
+│   │   ├── GameTypes.h               通用编号、枚举、操作指令与返回结果
+│   │   ├── GameConfig.h              难度参数、联机端口与开局配置
+│   │   └── BattleSnapshot.h          玩家、敌人、手牌与战斗状态快照
+│   ├── Battle/                       战斗逻辑与战斗界面
+│   │   ├── BattleManager.*           出牌校验、效果结算与战斗状态管理
+│   │   ├── TurnManager.*             回合管理
+│   │   ├── DeckPile.*                抽牌堆、弃牌堆与手牌
+│   │   ├── IBattleEffects.h          战斗效果接口
+│   │   ├── EffectResolver.*          战斗效果计算
+│   │   ├── BattleScene.*             战斗场景、玩家操作与动画
+│   │   ├── BattleHUDLayer.*          状态栏、操作按钮与牌堆查看
+│   │   ├── BattleLog.*               战斗日志记录
+│   │   └── BattleLogPanel.*          战斗日志面板
+│   ├── Cards/                        卡牌、角色、遗物、药剂与手牌交互
+│   │   ├── Card.*                    卡牌属性、标签与效果接口
+│   │   ├── CardFactory.*             卡牌注册、创建与具体效果
+│   │   ├── CardView.*                卡面、费用与可用状态显示
+│   │   ├── HandLayer.*               手牌排列、拖拽与出牌交互
+│   │   ├── Character.*               角色属性、初始牌组与被动效果
+│   │   ├── CharacterSelectScene.*    角色选择与确认
+│   │   ├── Relic.*                   遗物定义与触发效果
+│   │   ├── RelicManager.*            遗物管理与战斗事件响应
+│   │   ├── RelicLayer.*              遗物图标与效果说明
+│   │   ├── Potion.h                  药剂属性与效果接口
+│   │   ├── PotionFactory.*           药剂创建与效果结算
+│   │   └── PotionLayer.*             药剂槽显示与选择
+│   ├── Adventure/                    地图、敌人、奇遇与战后奖励
+│   │   ├── AdventureManager.*        冒险流程与跨战斗进度管理
+│   │   ├── AdventureSceneCommon.h    冒险场景共用的界面工具
+│   │   ├── MapManager.*              地图生成、节点连接与路线校验
+│   │   ├── MapScene.*                地图展示与路线选择
+│   │   ├── AdventureEvent.*          奇遇生成、选项与结果结算
+│   │   ├── EventScene.*              奇遇内容展示与选项交互
+│   │   ├── Enemy.*                   敌人行动策略与首领变招
+│   │   ├── EnemyFactory.*            敌人注册与创建
+│   │   ├── Intent.h                  敌人行动意图定义
+│   │   ├── EnemyView.*               敌人立绘、血条与行动意图展示
+│   │   ├── RewardManager.*           战后选牌、药剂与营地奖励
+│   │   ├── RewardScene.*             奖励展示与选择
+│   │   └── ResultScene.*             冒险结果展示
+│   ├── Network/                      房间发现、消息传输与双人战斗同步
+│   │   ├── SocketPlatform.h          跨平台套接字接口适配
+│   │   ├── LanDiscovery.*            局域网房间广播与发现
+│   │   ├── NetworkManager.*          TCP 连接管理与数据收发
+│   │   ├── NetworkMessage.*          消息编解码与数据帧处理
+│   │   ├── RoomManager.*             房间成员、角色选择与准备状态
+│   │   └── NetworkBattleSync.*       联机操作提交与战斗状态同步
+│   └── UI/                           通用按钮、弹窗与操作提示
+│       └── UIHelper.*                通用按钮、提示、确认弹窗与音效
+├── Resources/                        游戏图片、音效与字体
+├── cocos2d/                          Cocos2d-x 引擎源码及依赖
+├── proj.win32/                       Windows 平台入口
+├── proj.android/                     Android 工程与 Gradle 配置
+├── Tests/                            战斗、卡牌、冒险与联机测试
+│   ├── BattleTest.cpp                出牌校验、牌堆与回合结算测试
+│   ├── CardTest.cpp                  卡牌、角色被动与遗物效果测试
+│   ├── AdventureTest.cpp             地图、奇遇、战后奖励与冒险流程测试
+│   └── NetworkTest.cpp               网络通信、房间管理与双端同步测试
 ├── docs/screenshots/            README 中的游戏截图
-├── .github/workflows/           GitHub Actions 构建流程
-├── CMakeLists.txt               编译目标与测试配置
-└── README.md                    项目说明
+├── .github/workflows/                GitHub Actions 构建流程
+├── CMakeLists.txt                    编译目标与测试配置
+└── README.md                         项目说明
 ```
 
 ## 源码导航
